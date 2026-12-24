@@ -398,16 +398,16 @@ export const AcademicsPage = () => {
       <Modal open={asnModal} onClose={() => setAsnModal(false)} title="Publish Assignment">
         <form onSubmit={handleCreateAssignment} className="space-y-3">
           <div>
-            <Label>Course</Label>
-            <Select value={asnForm.courseId} onChange={(e) => setAsnForm({ ...asnForm, courseId: e.target.value })}>
+            <Label htmlFor="asn-course">Course</Label>
+            <Select id="asn-course" value={asnForm.courseId} onChange={(e) => setAsnForm({ ...asnForm, courseId: e.target.value })}>
               {courses.map((c) => <option key={c._id} value={c._id}>{c.code} — {c.title}</option>)}
             </Select>
           </div>
-          <div><Label>Title</Label><Input required value={asnForm.title} onChange={(e) => setAsnForm({ ...asnForm, title: e.target.value })} /></div>
-          <div><Label>Description</Label><Textarea required rows={3} value={asnForm.description} onChange={(e) => setAsnForm({ ...asnForm, description: e.target.value })} /></div>
+          <div><Label htmlFor="asn-title">Title</Label><Input id="asn-title" required value={asnForm.title} onChange={(e) => setAsnForm({ ...asnForm, title: e.target.value })} /></div>
+          <div><Label htmlFor="asn-description">Description</Label><Textarea id="asn-description" required rows={3} value={asnForm.description} onChange={(e) => setAsnForm({ ...asnForm, description: e.target.value })} /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><Label>Due Date</Label><Input type="date" required value={asnForm.dueDate} onChange={(e) => setAsnForm({ ...asnForm, dueDate: e.target.value })} /></div>
-            <div><Label>Max Score</Label><Input type="number" required value={asnForm.maxScore} onChange={(e) => setAsnForm({ ...asnForm, maxScore: e.target.value })} /></div>
+            <div><Label htmlFor="asn-due-date">Due Date</Label><Input id="asn-due-date" type="date" required value={asnForm.dueDate} onChange={(e) => setAsnForm({ ...asnForm, dueDate: e.target.value })} /></div>
+            <div><Label htmlFor="asn-max-score">Max Score</Label><Input id="asn-max-score" type="number" required value={asnForm.maxScore} onChange={(e) => setAsnForm({ ...asnForm, maxScore: e.target.value })} /></div>
           </div>
           <Button type="submit" className="w-full">Publish &amp; Notify Students</Button>
         </form>

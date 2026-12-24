@@ -1,18 +1,18 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Info, ShieldCheck } from 'lucide-react';
 import { CampusLogo, CreatorSignature } from '../../components/common/Brand';
 import { Badge, Button, Card, Input, Label } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { api } from '../../services/api';
 
-const DEMO_ACCOUNTS = [
-  { label: 'Student', email: 'student@campus360.edu', pass: 'Campus360@Demo2026', role: 'STUDENT' },
-  { label: 'Faculty', email: 'faculty@campus360.edu', pass: 'Campus360@Demo2026', role: 'FACULTY' },
-  { label: 'Dept Admin', email: 'hod.cse@campus360.edu', pass: 'Campus360@Demo2026', role: 'DEPT ADMIN' },
-  { label: 'Campus Admin', email: 'campusadmin@campus360.edu', pass: 'Campus360@Demo2026', role: 'ADMIN' },
-  { label: 'Super Admin', email: 'admin@campus360.edu', pass: 'Campus360@Admin2026', role: 'SUPER ADMIN' },
-];
+interface DemoAccountHint {
+  label: string;
+  email: string;
+  password: string;
+  role: string;
+}
 
 export const LoginPage = () => {
   const { login } = useAuth();
@@ -23,6 +23,22 @@ export const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccountHint[]>([]);
+  const [demoWarning, setDemoWarning] = useState('');
+
+  useEffect(() => {
+    api
+      .get<{ enabled: boolean; warning?: string; accounts: DemoAccountHint[] }>('/public/demo-config')
+      .then((res) => {
+        if (res.data.enabled && Array.isArray(res.data.accounts)) {
+          setDemoAccounts(res.data.accounts);
+          setDemoWarning(res.data.warning || 'Evaluation-only demonstration accounts.');
+        }
+      })
+      .catch(() => {
+        // Silently ignore — demo helper simply stays hidden
+      });
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -99,26 +115,29 @@ export const LoginPage = () => {
             </Button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-slate-800">
-            <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-2">
-              Evaluation Demo Accounts (Click to Fill)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => {
-                    setEmail(acc.email);
-                    setPassword(acc.pass);
-                  }}
-                  className="text-[11px] px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500/60 hover:text-white cursor-pointer"
-                >
-                  {acc.label}
-                </button>
-              ))}
+          {demoAccounts.length > 0 && (
+            <div className="mt-6 pt-5 border-t border-slate-800 space-y-2.5">
+              <p className="text-[11px] uppercase tracking-wider text-amber-300 font-semibold flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" /> Evaluation Demo Accounts (Click to Fill)
+              </p>
+              <p className="text-[11px] text-slate-400">{demoWarning}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {demoAccounts.map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => {
+                      setEmail(acc.email);
+                      setPassword(acc.password);
+                    }}
+                    className="text-[11px] px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500/60 hover:text-white cursor-pointer"
+                  >
+                    {acc.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <p className="mt-5 text-xs text-slate-400 text-center">
             New student?{' '}
