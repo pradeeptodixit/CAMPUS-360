@@ -11,11 +11,13 @@ import { apiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import apiRoutes from './routes/index.js';
 import { stripDangerousKeys } from './utils/sanitize.js';
+import { attachRequestId } from './middleware/requestId.js';
 
 export const createApp = () => {
   const app = express();
 
   app.set('trust proxy', 1);
+  app.use(attachRequestId);
 
   // Security headers
   app.use(
