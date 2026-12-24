@@ -191,7 +191,9 @@ export interface IEmergencyAlert extends Document {
   message: string;
   severity: 'INFO' | 'ADVISORY' | 'URGENT' | 'CRITICAL';
   instructions: string[];
-  contacts: { label: string; phone: string; note?: string }[];
+  contacts: { label: string; phone: string; note?: string; isFictionalDemo?: boolean }[];
+  verificationStatus: 'VERIFIED_INSTITUTIONAL' | 'DEMO_RECORD';
+  isDemo: boolean;
   acknowledgedBy: Types.ObjectId[];
   isActive: boolean;
   createdAt: Date;
@@ -209,7 +211,13 @@ const emergencyAlertSchema = new Schema<IEmergencyAlert>(
       default: 'ADVISORY',
     },
     instructions: { type: [String], default: [] },
-    contacts: [{ label: String, phone: String, note: String }],
+    contacts: [{ label: String, phone: String, note: String, isFictionalDemo: { type: Boolean, default: false } }],
+    verificationStatus: {
+      type: String,
+      enum: ['VERIFIED_INSTITUTIONAL', 'DEMO_RECORD'],
+      default: 'VERIFIED_INSTITUTIONAL',
+    },
+    isDemo: { type: Boolean, default: false },
     acknowledgedBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     isActive: { type: Boolean, default: true, index: true },
   },

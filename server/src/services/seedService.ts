@@ -95,7 +95,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
   ]);
 
   const adminHash = await bcrypt.hash(env.BOOTSTRAP_ADMIN_PASSWORD, 10);
-  const demoPassHash = await bcrypt.hash('Campus360@Demo2026', 10);
+  const demoPassHash = await bcrypt.hash(env.DEMO_ACCOUNT_PASSWORD, 10);
 
   const [superAdmin, admin, deptAdmin, fac1, fac2, stu1, stu2, stu3, stu4] = await User.create([
     {
@@ -1123,20 +1123,26 @@ export const seedDemoData = async (force = false): Promise<void> => {
     },
   ]);
 
-  // Emergency Information Centre (clearly labeled as demo operational notice)
+  // Emergency Information Centre (explicitly flagged as non-real DEMO_RECORD)
   await EmergencyAlert.create({
     institutionId: institution._id,
     createdBy: superAdmin._id,
-    title: 'Scheduled Campus Network Maintenance Window (Demo Advisory)',
-    message: 'Core fiber switching in Tesla Innovation Wing will undergo planned security patching this Sunday from 02:00 to 04:00 IST. Emergency telephones remain unaffected.',
+    title: 'Sample Planned Maintenance Advisory (Fictional Demo Record)',
+    message: 'This is a demonstration record showing how administrators broadcast campus advisories and collect acknowledgments. No real incident or active outage is represented.',
     severity: 'INFO',
+    verificationStatus: 'DEMO_RECORD',
+    isDemo: true,
     instructions: [
-      'Save offline copies of lab manuals before Saturday midnight.',
-      'Use designated campus security intercoms for urgent assistance during maintenance.',
+      'Demonstration instruction: verify official institutional notices before acting.',
+      'Replace demo records with your institution’s verified safety protocols during live deployment.',
     ],
     contacts: [
-      { label: 'Campus Security Desk (Demo)', phone: '+91-80-0000-0100', note: '24/7 placeholder contact' },
-      { label: 'IT Operations Hotline (Demo)', phone: '+91-80-0000-0101', note: 'Placeholder contact' },
+      {
+        label: 'Fictional Campus Desk (DEMO ONLY)',
+        phone: 'NOT A REAL NUMBER',
+        note: 'Configure verified institutional emergency contact in Admin console',
+        isFictionalDemo: true,
+      },
     ],
     isActive: true,
   });

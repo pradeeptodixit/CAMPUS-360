@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Request, Response } from 'express';
 import {
   Announcement,
@@ -74,7 +75,8 @@ export const listQueues = asyncHandler(async (req: Request, res: Response) => {
   const { institutionId, userId, role } = req.user!;
   const filter: Record<string, unknown> = { institutionId };
   if (req.query.serviceName) filter.serviceName = String(req.query.serviceName);
-  if (role === 'STUDENT' && req.query.mine === 'true') {
+  // Privacy: students only see their own token records + anonymized aggregate service counts
+  if (role === 'STUDENT') {
     filter.userId = userId;
   }
 
@@ -84,7 +86,12 @@ export const listQueues = asyncHandler(async (req: Request, res: Response) => {
     .limit(60);
 
   const summary = await ServiceQueue.aggregate([
-    { $match: { institutionId: tokens[0]?.institutionId, status: { $in: ['WAITING', 'CALLED', 'SERVING'] } } },
+    {
+      $match: {
+        institutionId: new mongoose.Types.ObjectId(institutionId),
+        status: { $in: ['WAITING', 'CALLED', 'SERVING'] },
+      },
+    },
     { $group: { _id: '$serviceName', activeCount: { $sum: 1 } } },
   ]);
 
@@ -304,6 +311,8 @@ export const createEmergencyAlert = asyncHandler(async (req: Request, res: Respo
     ...req.body,
     institutionId: req.user!.institutionId,
     createdBy: req.user!.userId,
+    verificationStatus: 'VERIFIED_INSTITUTIONAL',
+    isDemo: false,
   });
   broadcastInstitutionEvent(req.user!.institutionId, 'emergency:alert', alert);
   await recordAudit({

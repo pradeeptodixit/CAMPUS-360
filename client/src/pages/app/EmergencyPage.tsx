@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, PhoneCall, Plus, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, PhoneCall, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
   Badge,
   Button,
   Card,
+  EmptyState,
   Input,
   Label,
   Modal,
@@ -21,8 +22,10 @@ interface AlertItem {
   title: string;
   message: string;
   severity: 'INFO' | 'ADVISORY' | 'URGENT' | 'CRITICAL';
+  verificationStatus?: 'VERIFIED_INSTITUTIONAL' | 'DEMO_RECORD';
+  isDemo?: boolean;
   instructions: string[];
-  contacts: { label: string; phone: string; note?: string }[];
+  contacts: { label: string; phone: string; note?: string; isFictionalDemo?: boolean }[];
   acknowledgedBy: string[];
   createdAt: string;
 }
@@ -42,13 +45,13 @@ export const EmergencyPage = () => {
   };
 
   useEffect(() => {
-    load();
+    void load();
   }, []);
 
   const handleAck = async (id: string) => {
     await api.post(`/emergency/${id}/acknowledge`);
     notify('Acknowledgment recorded', 'success');
-    load();
+    void load();
   };
 
   const handleCreate = async (e: FormEvent) => {
@@ -61,10 +64,10 @@ export const EmergencyPage = () => {
         instructions: form.instructions.split('\n').map((s) => s.trim()).filter(Boolean),
         contacts: [],
       });
-      notify('Official notice published', 'success');
+      notify('Verified official notice published', 'success');
       setCreateOpen(false);
       setForm({ title: '', message: '', severity: 'ADVISORY', instructions: '' });
-      load();
+      void load();
     } catch (err) {
       notify((err as Error).message, 'error');
     }
@@ -78,7 +81,7 @@ export const EmergencyPage = () => {
       <PageHeader
         badge="Campus Emergency Information Centre"
         title="Official Notices & Safety Advisories"
-        subtitle="Administrator-verified notices, emergency protocols, and acknowledgment tracking. Demonstration contacts are clearly marked."
+        subtitle="Clearly distinguishes verified institutional notices from non-real demonstration records. No fabricated phone numbers are shown as genuine emergency contacts."
         actions={
           isAdmin && (
             <Button size="sm" variant="danger" onClick={() => setCreateOpen(true)}>
@@ -88,60 +91,84 @@ export const EmergencyPage = () => {
         }
       />
 
-      <div className="space-y-4">
-        {alerts.map((alert) => {
-          const acked = user ? alert.acknowledgedBy.includes(user._id) : false;
-          return (
-            <Card key={alert._id} className="p-6 space-y-4 border-amber-500/25">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <Badge tone={sevTone(alert.severity)}>
-                      <ShieldAlert className="w-3 h-3" /> {alert.severity}
-                    </Badge>
-                    <span className="text-xs text-slate-500">{formatDateTime(alert.createdAt)}</span>
-                  </div>
-                  <h2 className="text-lg font-semibold text-white">{alert.title}</h2>
-                </div>
-                {acked ? (
-                  <Badge tone="emerald"><CheckCircle2 className="w-3.5 h-3.5" /> Acknowledged ({alert.acknowledgedBy.length})</Badge>
-                ) : (
-                  <Button size="sm" variant="outline" onClick={() => handleAck(alert._id)}>
-                    Acknowledge Notice
-                  </Button>
-                )}
-              </div>
-
-              <p className="text-sm text-slate-300 leading-relaxed">{alert.message}</p>
-
-              {alert.instructions.length > 0 && (
-                <div className="p-4 rounded-xl border border-slate-800 bg-[#0b1220]">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Official Instructions</p>
-                  <ul className="space-y-1 text-xs text-slate-200 list-disc list-inside">
-                    {alert.instructions.map((ins) => <li key={ins}>{ins}</li>)}
-                  </ul>
-                </div>
-              )}
-
-              {alert.contacts.length > 0 && (
-                <div className="flex flex-wrap gap-3">
-                  {alert.contacts.map((c) => (
-                    <div key={c.label} className="px-3.5 py-2 rounded-xl border border-slate-800 bg-[#0b1220] text-xs">
-                      <p className="font-semibold text-white flex items-center gap-1.5">
-                        <PhoneCall className="w-3.5 h-3.5 text-sky-400" /> {c.label}
-                      </p>
-                      <p className="text-sky-300 font-mono mt-0.5">{c.phone}</p>
-                      {c.note && <p className="text-[10px] text-slate-500">{c.note}</p>}
+      {alerts.length === 0 ? (
+        <EmptyState
+          title="No Active Notices"
+          description="Official institutional safety advisories published by authorized administrators will appear here."
+        />
+      ) : (
+        <div className="space-y-4">
+          {alerts.map((alert) => {
+            const acked = user ? alert.acknowledgedBy.includes(user._id) : false;
+            const isDemo = Boolean(alert.isDemo || alert.verificationStatus === 'DEMO_RECORD');
+            return (
+              <Card
+                key={alert._id}
+                className={`p-6 space-y-4 ${isDemo ? 'border-slate-700 bg-[#0d1424]' : 'border-amber-500/35'}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                      <Badge tone={sevTone(alert.severity)}>
+                        <ShieldAlert className="w-3 h-3" /> {alert.severity}
+                      </Badge>
+                      {isDemo ? (
+                        <Badge tone="amber">
+                          <AlertTriangle className="w-3 h-3" /> DEMO RECORD (NOT REAL)
+                        </Badge>
+                      ) : (
+                        <Badge tone="emerald">
+                          <ShieldCheck className="w-3 h-3" /> VERIFIED INSTITUTIONAL NOTICE
+                        </Badge>
+                      )}
+                      <span className="text-xs text-slate-500">{formatDateTime(alert.createdAt)}</span>
                     </div>
-                  ))}
+                    <h2 className="text-lg font-semibold text-white">{alert.title}</h2>
+                  </div>
+                  {acked ? (
+                    <Badge tone="emerald"><CheckCircle2 className="w-3.5 h-3.5" /> Acknowledged ({alert.acknowledgedBy.length})</Badge>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => handleAck(alert._id)}>
+                      Acknowledge Notice
+                    </Button>
+                  )}
                 </div>
-              )}
-            </Card>
-          );
-        })}
-      </div>
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Publish Official Notice">
+                <p className="text-sm text-slate-300 leading-relaxed">{alert.message}</p>
+
+                {alert.instructions.length > 0 && (
+                  <div className="p-4 rounded-xl border border-slate-800 bg-[#0b1220]">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                      {isDemo ? 'Sample Instructions (Demo)' : 'Official Instructions'}
+                    </p>
+                    <ul className="space-y-1 text-xs text-slate-200 list-disc list-inside">
+                      {alert.instructions.map((ins) => <li key={ins}>{ins}</li>)}
+                    </ul>
+                  </div>
+                )}
+
+                {alert.contacts.length > 0 && (
+                  <div className="flex flex-wrap gap-3">
+                    {alert.contacts.map((c) => (
+                      <div key={c.label} className="px-3.5 py-2 rounded-xl border border-slate-800 bg-[#0b1220] text-xs">
+                        <p className="font-semibold text-white flex items-center gap-1.5">
+                          <PhoneCall className="w-3.5 h-3.5 text-sky-400" /> {c.label}
+                        </p>
+                        <p className={`font-mono mt-0.5 ${c.isFictionalDemo ? 'text-amber-300' : 'text-sky-300'}`}>
+                          {c.isFictionalDemo ? 'Fictional placeholder — not a real emergency number' : c.phone}
+                        </p>
+                        {c.note && <p className="text-[10px] text-slate-500">{c.note}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Publish Verified Official Notice">
         <form onSubmit={handleCreate} className="space-y-3">
           <div><Label>Title</Label><Input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
           <div>
