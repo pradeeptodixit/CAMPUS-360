@@ -3,7 +3,11 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const envSchema = z.object({
+const DEV_JWT_FALLBACK = 'campus360-dev-only-jwt-secret-never-use-in-prod-2026';
+const DEV_REFRESH_FALLBACK = 'campus360-dev-only-refresh-secret-never-use-in-prod-2026';
+const DEV_ADMIN_FALLBACK = 'Campus360@LocalDev2026!';
+
+const rawEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5000),
   CLIENT_URL: z.string().default('http://localhost:5173'),
@@ -13,23 +17,17 @@ const envSchema = z.object({
     .string()
     .transform((v) => v === 'true')
     .default('false'),
-  JWT_SECRET: z
-    .string()
-    .min(16)
-    .default('campus360-dev-jwt-secret-key-change-in-production-2026'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
-  JWT_REFRESH_SECRET: z
-    .string()
-    .min(16)
-    .default('campus360-dev-refresh-secret-key-change-in-production-2026'),
+  JWT_SECRET: z.string().optional(),
+  JWT_EXPIRES_IN: z.string().default('1d'),
+  JWT_REFRESH_SECRET: z.string().optional(),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().default('admin@campus360.edu'),
-  BOOTSTRAP_ADMIN_PASSWORD: z.string().min(8).default('Campus360@Admin2026'),
+  BOOTSTRAP_ADMIN_PASSWORD: z.string().optional(),
   BOOTSTRAP_INSTITUTION_NAME: z.string().default('Apex Institute of Technology & Sciences'),
   BOOTSTRAP_INSTITUTION_CODE: z.string().default('AITS'),
-  AUTO_SEED_DEMO: z
-    .string()
-    .transform((v) => v !== 'false')
-    .default('true'),
+  // Strictly opt-in: defaults to FALSE in production and safe explicit boolean parsing everywhere
+  AUTO_SEED_DEMO: z.string().optional(),
+  ENABLE_DEMO_LOGIN_HELPER: z.string().optional(),
+  DEMO_ACCOUNT_PASSWORD: z.string().optional(),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
@@ -37,15 +35,117 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(500),
 });
 
-const parsed = envSchema.safeParse(process.env);
-if (!parsed.success) {
-  console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
-  throw new Error('Environment validation failed');
+export interface ValidatedEnv {
+  NODE_ENV: 'development' | 'test' | 'production';
+  PORT: number;
+  CLIENT_URL: string;
+  CORS_ORIGINS: string;
+  corsOriginList: string[];
+  MONGODB_URI?: string;
+  USE_IN_MEMORY_DB: boolean;
+  JWT_SECRET: string;
+  JWT_EXPIRES_IN: string;
+  JWT_REFRESH_SECRET: string;
+  BOOTSTRAP_ADMIN_EMAIL: string;
+  BOOTSTRAP_ADMIN_PASSWORD: string;
+  BOOTSTRAP_INSTITUTION_NAME: string;
+  BOOTSTRAP_INSTITUTION_CODE: string;
+  AUTO_SEED_DEMO: boolean;
+  ENABLE_DEMO_LOGIN_HELPER: boolean;
+  DEMO_ACCOUNT_PASSWORD: string;
+  CLOUDINARY_CLOUD_NAME?: string;
+  CLOUDINARY_API_KEY?: string;
+  CLOUDINARY_API_SECRET?: string;
+  RATE_LIMIT_WINDOW_MS: number;
+  RATE_LIMIT_MAX: number;
 }
 
-export const env = {
-  ...parsed.data,
-  corsOriginList: parsed.data.CORS_ORIGINS.split(',')
-    .map((o) => o.trim())
-    .filter(Boolean),
+const WEAK_PLACEHOLDERS = [
+  'replace_with',
+  'changeme',
+  'dev-only',
+  'secret',
+  'password123',
+  'campus360-dev',
+];
+
+const isWeakSecret = (value: string): boolean => {
+  if (value.length < 32) return true;
+  const lower = value.toLowerCase();
+  return WEAK_PLACEHOLDERS.some((p) => lower.includes(p));
 };
+
+export const validateEnv = (raw: NodeJS.ProcessEnv): ValidatedEnv => {
+  const parsed = rawEnvSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
+    throw new Error('Environment validation failed');
+  }
+
+  const d = parsed.data;
+  const isProd = d.NODE_ENV === 'production';
+
+  // Fail closed in production if required secrets or DB config are missing/weak
+  if (isProd) {
+    const errors: string[] = [];
+    if (!d.MONGODB_URI || d.USE_IN_MEMORY_DB) {
+      errors.push('MONGODB_URI is required in production and USE_IN_MEMORY_DB must be false.');
+    }
+    if (!d.JWT_SECRET || isWeakSecret(d.JWT_SECRET)) {
+      errors.push('JWT_SECRET must be set to a strong secret (>= 32 chars) in production.');
+    }
+    if (!d.JWT_REFRESH_SECRET || isWeakSecret(d.JWT_REFRESH_SECRET)) {
+      errors.push('JWT_REFRESH_SECRET must be set to a strong secret (>= 32 chars) in production.');
+    }
+    if (d.JWT_SECRET && d.JWT_REFRESH_SECRET && d.JWT_SECRET === d.JWT_REFRESH_SECRET) {
+      errors.push('JWT_REFRESH_SECRET must be distinct from JWT_SECRET in production.');
+    }
+    if (d.BOOTSTRAP_ADMIN_PASSWORD && d.BOOTSTRAP_ADMIN_PASSWORD.length < 12) {
+      errors.push('BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters in production.');
+    }
+    if (errors.length > 0) {
+      throw new Error(`Production environment security check failed:\n- ${errors.join('\n- ')}`);
+    }
+  }
+
+  const autoSeedDemo =
+    d.AUTO_SEED_DEMO !== undefined
+      ? d.AUTO_SEED_DEMO === 'true'
+      : d.NODE_ENV === 'development';
+
+  const enableDemoHelper =
+    d.ENABLE_DEMO_LOGIN_HELPER !== undefined
+      ? d.ENABLE_DEMO_LOGIN_HELPER === 'true'
+      : d.NODE_ENV !== 'production' && autoSeedDemo;
+
+  const corsOriginList = d.CORS_ORIGINS.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  return {
+    NODE_ENV: d.NODE_ENV,
+    PORT: d.PORT,
+    CLIENT_URL: d.CLIENT_URL,
+    CORS_ORIGINS: d.CORS_ORIGINS,
+    corsOriginList,
+    MONGODB_URI: d.MONGODB_URI,
+    USE_IN_MEMORY_DB: d.USE_IN_MEMORY_DB,
+    JWT_SECRET: d.JWT_SECRET || DEV_JWT_FALLBACK,
+    JWT_EXPIRES_IN: d.JWT_EXPIRES_IN,
+    JWT_REFRESH_SECRET: d.JWT_REFRESH_SECRET || DEV_REFRESH_FALLBACK,
+    BOOTSTRAP_ADMIN_EMAIL: d.BOOTSTRAP_ADMIN_EMAIL,
+    BOOTSTRAP_ADMIN_PASSWORD: d.BOOTSTRAP_ADMIN_PASSWORD || DEV_ADMIN_FALLBACK,
+    BOOTSTRAP_INSTITUTION_NAME: d.BOOTSTRAP_INSTITUTION_NAME,
+    BOOTSTRAP_INSTITUTION_CODE: d.BOOTSTRAP_INSTITUTION_CODE,
+    AUTO_SEED_DEMO: autoSeedDemo,
+    ENABLE_DEMO_LOGIN_HELPER: enableDemoHelper,
+    DEMO_ACCOUNT_PASSWORD: d.DEMO_ACCOUNT_PASSWORD || 'Campus360@Demo2026',
+    CLOUDINARY_CLOUD_NAME: d.CLOUDINARY_CLOUD_NAME,
+    CLOUDINARY_API_KEY: d.CLOUDINARY_API_KEY,
+    CLOUDINARY_API_SECRET: d.CLOUDINARY_API_SECRET,
+    RATE_LIMIT_WINDOW_MS: d.RATE_LIMIT_WINDOW_MS,
+    RATE_LIMIT_MAX: d.RATE_LIMIT_MAX,
+  };
+};
+
+export const env: ValidatedEnv = validateEnv(process.env);

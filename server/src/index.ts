@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { env } from './config/env.js';
 import { initSocketServer } from './services/socketService.js';
+import { bootstrapInstitution } from './services/bootstrapService.js';
 import { seedDemoData } from './services/seedService.js';
 
 const start = async () => {
@@ -10,7 +11,12 @@ const start = async () => {
     await connectDatabase();
 
     if (env.AUTO_SEED_DEMO) {
+      if (env.NODE_ENV === 'production') {
+        console.warn('[SEED] AUTO_SEED_DEMO=true in production — seeding clearly labeled evaluation data only.');
+      }
       await seedDemoData(false);
+    } else {
+      await bootstrapInstitution();
     }
 
     const app = createApp();
