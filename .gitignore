@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+server/node_modules/
+client/node_modules/
+
+# Build outputs
+dist/
+server/dist/
+client/dist/
+build/
+coverage/
+
+# Environment variables & secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+server/.env
+client/.env
+client/.env.local
+*.pem
+*.key
+
+# Uploads & runtime artifacts
+uploads/
+server/uploads/
+*.log
+npm-debug.log*
+.mongodb-data/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+.cache/

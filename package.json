@@ -1,0 +1,31 @@
+{
+  "name": "campus360",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CAMPUS360 — The Intelligent Digital University Ecosystem. Conceptualized, Designed & Engineered by Pradeepto Dixit.",
+  "author": "Pradeepto Dixit",
+  "license": "UNLICENSED",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "dev": "node scripts/dev.mjs",
+    "build:server": "npm run build --prefix server",
+    "build:client": "npm run build --prefix client",
+    "build": "npm run build:server && npm run build:client",
+    "typecheck:server": "npm run typecheck --prefix server",
+    "typecheck:client": "npm run typecheck --prefix client",
+    "typecheck": "npm run typecheck:server && npm run typecheck:client",
+    "lint:server": "npm run lint --prefix server",
+    "lint:client": "npm run lint --prefix client",
+    "lint": "npm run lint:server && npm run lint:client",
+    "test:server": "npm run test --prefix server",
+    "test:client": "npm run test --prefix client",
+    "test": "npm run test:server && npm run test:client",
+    "seed": "npm run seed --prefix server",
+    "audit:public-links": "node tests/audit-public-links.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
