@@ -15,11 +15,14 @@ services:
       PORT: 5000
       MONGODB_URI: mongodb://mongo:27017/campus360
       USE_IN_MEMORY_DB: 'false'
-      JWT_SECRET: ${JWT_SECRET:-replace-this-with-a-strong-secret-key-32-chars}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-replace-this-refresh-secret-key-32-chars}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>=32 chars) in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET (>=32 chars) in .env}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@campus360.edu}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in .env}
       CLIENT_URL: http://localhost:8080
       CORS_ORIGINS: http://localhost:8080
-      AUTO_SEED_DEMO: 'true'
+      AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-false}
+      ENABLE_DEMO_LOGIN_HELPER: ${ENABLE_DEMO_LOGIN_HELPER:-false}
     depends_on:
       - mongo
     ports:

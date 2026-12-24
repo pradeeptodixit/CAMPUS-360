@@ -25,6 +25,8 @@ client/.env.local
 # Uploads & runtime artifacts
 uploads/
 server/uploads/
+test-results/
+playwright-report/
 *.log
 npm-debug.log*
 .mongodb-data/

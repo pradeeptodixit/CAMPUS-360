@@ -28,4 +28,6 @@ services:
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
       - key: AUTO_SEED_DEMO
-        value: true
+        value: false
+      - key: ENABLE_DEMO_LOGIN_HELPER
+        value: false
