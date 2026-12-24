@@ -1,0 +1,28 @@
+name: CAMPUS360 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm run install:all
+      - name: Public UI link ban audit
+        run: npm run audit:public-links
+      - name: Typecheck server & client
+        run: npm run typecheck
+      - name: Build server & client
+        run: npm run build
+      - name: Run client tests
+        run: npm run test:client
+      - name: Run server integration tests
+        run: npm run test:server
