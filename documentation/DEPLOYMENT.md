@@ -9,7 +9,7 @@
 
 ## 2. Backend (Render)
 This repository includes a ready-to-use `render.yaml` Blueprint.
-1. Connect `https://github.com/pradeeptodixit/campus360` in Render.
+1. Connect `https://github.com/pradeeptodixit/CAMPUS-360` in Render.
 2. Create a Web Service using `rootDir: server`, `buildCommand: npm install && npm run build`, `startCommand: npm start`.
 3. Configure required environment variables:
    - `NODE_ENV=production`
@@ -21,7 +21,8 @@ This repository includes a ready-to-use `render.yaml` Blueprint.
    - `CORS_ORIGINS=https://<your-vercel-domain>.vercel.app`
    - `BOOTSTRAP_ADMIN_EMAIL=admin@campus360.edu`
    - `BOOTSTRAP_ADMIN_PASSWORD=<strong-password>`
-   - `AUTO_SEED_DEMO=true` (set `false` once using live institutional accounts)
+   - `AUTO_SEED_DEMO=false` (MUST stay `false` in production; only enable temporarily in isolated staging/evaluation environments)
+   - `ENABLE_DEMO_LOGIN_HELPER=false` (never enable on production with real user data)
 4. Verify `GET https://<your-render-api>.onrender.com/api/v1/health` returns `"database": "connected"`.
 
 ## 3. Frontend (Vercel)

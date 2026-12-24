@@ -17,7 +17,7 @@ Copyright © 2026 Pradeepto Dixit. All rights reserved.
 
 | Item | Link / Status |
 | :--- | :--- |
-| **GitHub Repository URL** | https://github.com/pradeeptodixit/campus360 |
+| **GitHub Repository URL** | https://github.com/pradeeptodixit/CAMPUS-360 |
 | **Live Deployment URL** | *PENDING USER DEPLOYMENT* (Vercel frontend + Render backend + MongoDB Atlas ready — see [documentation/DEPLOYMENT.md](./documentation/DEPLOYMENT.md)) |
 
 > **Design policy:** In accordance with product specifications, the deployed public CAMPUS360 web interface intentionally omits GitHub links, repository buttons, Live Demo links, and Source Code sections so it operates strictly as a standalone software product. Those links are preserved here in `README.md` exclusively for FSD academic evaluation.
@@ -119,15 +119,17 @@ campus360/
 | `ADMIN` | Institution-wide operations, departments, user access status, emergency notices, audit logs |
 | `SUPER_ADMIN` | Full institutional governance and configuration |
 
-### Evaluation Demo Credentials (Non-Personal Seed Data)
+### Evaluation Demo Credentials (Only Active When `AUTO_SEED_DEMO=true`)
+
+> **Security notice:** `AUTO_SEED_DEMO` and `ENABLE_DEMO_LOGIN_HELPER` both default to `false` in production. Real production administrator passwords are never embedded in frontend code.
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| Student | `student@campus360.edu` | `Campus360@Demo2026` |
-| Faculty | `faculty@campus360.edu` | `Campus360@Demo2026` |
-| Department Admin | `hod.cse@campus360.edu` | `Campus360@Demo2026` |
-| Campus Admin | `campusadmin@campus360.edu` | `Campus360@Demo2026` |
-| Super Admin | `admin@campus360.edu` | `Campus360@Admin2026` |
+| Student | `student@campus360.edu` | `DEMO_ACCOUNT_PASSWORD` (default dev: `Campus360@Demo2026`) |
+| Faculty | `faculty@campus360.edu` | `DEMO_ACCOUNT_PASSWORD` (default dev: `Campus360@Demo2026`) |
+| Department Admin | `hod.cse@campus360.edu` | `DEMO_ACCOUNT_PASSWORD` (default dev: `Campus360@Demo2026`) |
+| Campus Admin | `campusadmin@campus360.edu` | `DEMO_ACCOUNT_PASSWORD` (default dev: `Campus360@Demo2026`) |
+| Super Admin | `BOOTSTRAP_ADMIN_EMAIL` (default: `admin@campus360.edu`) | Configured via `BOOTSTRAP_ADMIN_PASSWORD` env var (never hardcoded in frontend) |
 
 ---
 
