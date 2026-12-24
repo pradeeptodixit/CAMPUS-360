@@ -59,12 +59,14 @@ router.get('/health', (_req, res) => {
 });
 
 router.get('/public/institutions', authCtrl.getPublicInstitutions);
+router.get('/public/demo-config', authCtrl.getPublicDemoConfig);
 router.get('/certificates/verify/:code', eventCtrl.verifyCertificatePublic);
 router.get('/passport/public/:institutionalId', passportCtrl.getPublicProfile);
 
 // --- Authentication ---
 router.post('/auth/register', authLimiter, validateBody(registerSchema), authCtrl.register);
 router.post('/auth/login', authLimiter, validateBody(loginSchema), authCtrl.login);
+router.post('/auth/refresh', authLimiter, authCtrl.refreshSession);
 router.post('/auth/logout', authCtrl.logout);
 
 // All routes below require valid JWT authentication

@@ -9,14 +9,55 @@ import { env } from '../config/env.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { badRequest, conflict, unauthorized } from '../utils/AppError.js';
-import { signAccessToken } from '../utils/jwt.js';
+import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt.js';
 import { recordAudit } from '../services/auditService.js';
 import { generateCode } from '../utils/sanitize.js';
+
+const getCookieOptions = (maxAgeMs: number) => ({
+  httpOnly: true,
+  sameSite: (env.NODE_ENV === 'production' ? 'none' : 'lax') as 'none' | 'lax',
+  secure: env.NODE_ENV === 'production',
+  path: '/',
+  maxAge: maxAgeMs,
+});
+
+const getClearCookieOptions = () => ({
+  httpOnly: true,
+  sameSite: (env.NODE_ENV === 'production' ? 'none' : 'lax') as 'none' | 'lax',
+  secure: env.NODE_ENV === 'production',
+  path: '/',
+});
 
 export const getPublicInstitutions = asyncHandler(async (_req: Request, res: Response) => {
   const institutions = await Institution.find({ isActive: true }).select('name code tagline location');
   const departments = await Department.find({ isActive: true }).select('name code institutionId building');
   sendSuccess(res, { institutions, departments }, 'Public institutional metadata fetched');
+});
+
+/**
+ * Returns evaluation-only demo login helper accounts ONLY when explicitly enabled
+ * via ENABLE_DEMO_LOGIN_HELPER=true (disabled by default in production).
+ * NEVER returns BOOTSTRAP_ADMIN_PASSWORD or production administrator credentials.
+ */
+export const getPublicDemoConfig = asyncHandler(async (_req: Request, res: Response) => {
+  if (!env.ENABLE_DEMO_LOGIN_HELPER) {
+    return sendSuccess(res, { enabled: false, accounts: [] }, 'Demo login helper is disabled');
+  }
+
+  return sendSuccess(
+    res,
+    {
+      enabled: true,
+      warning: 'Isolated evaluation-only demo accounts. Never use with real institutional data.',
+      accounts: [
+        { label: 'Student', email: 'student@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'STUDENT' },
+        { label: 'Faculty', email: 'faculty@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'FACULTY' },
+        { label: 'Dept Admin', email: 'hod.cse@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'DEPARTMENT_ADMIN' },
+        { label: 'Campus Admin', email: 'campusadmin@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'ADMIN' },
+      ],
+    },
+    'Evaluation demo configuration'
+  );
 });
 
 export const register = asyncHandler(async (req: Request, res: Response) => {
@@ -28,7 +69,6 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     throw conflict('An account with this email already exists');
   }
 
-  // Always default to first active institution (never allow arbitrary admin signup)
   const institution = await Institution.findOne(
     institutionCode ? { code: institutionCode.toUpperCase(), isActive: true } : { isActive: true }
   );
@@ -62,20 +102,18 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     interests: interests || [],
   });
 
-  const token = signAccessToken({
+  const payload = {
     userId: user._id.toString(),
     institutionId: user.institutionId.toString(),
     departmentId: user.departmentId?.toString(),
     role: user.role,
     email: user.email,
-  });
+  };
+  const token = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
 
-  res.cookie('campus360_token', token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
+  res.cookie('campus360_token', token, getCookieOptions(24 * 60 * 60 * 1000));
+  res.cookie('campus360_refresh', refreshToken, getCookieOptions(30 * 24 * 60 * 60 * 1000));
 
   await recordAudit({
     institutionId: institution._id,
@@ -109,20 +147,18 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   user.lastLoginAt = new Date();
   await user.save();
 
-  const token = signAccessToken({
+  const payload = {
     userId: user._id.toString(),
     institutionId: user.institutionId.toString(),
     departmentId: user.departmentId?.toString(),
     role: user.role,
     email: user.email,
-  });
+  };
+  const token = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
 
-  res.cookie('campus360_token', token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
+  res.cookie('campus360_token', token, getCookieOptions(24 * 60 * 60 * 1000));
+  res.cookie('campus360_refresh', refreshToken, getCookieOptions(30 * 24 * 60 * 60 * 1000));
 
   await recordAudit({
     institutionId: user.institutionId,
@@ -141,8 +177,36 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   sendSuccess(res, { token, user: populated }, 'Login successful');
 });
 
+export const refreshSession = asyncHandler(async (req: Request, res: Response) => {
+  const rawToken = req.cookies?.campus360_refresh || (req.body?.refreshToken as string | undefined);
+  if (!rawToken) {
+    throw unauthorized('Refresh token is missing');
+  }
+  try {
+    const decoded = verifyRefreshToken(rawToken);
+    const user = await User.findById(decoded.userId).select('isActive institutionId departmentId role email');
+    if (!user || !user.isActive) {
+      throw unauthorized('Account is inactive');
+    }
+    const payload = {
+      userId: user._id.toString(),
+      institutionId: user.institutionId.toString(),
+      departmentId: user.departmentId?.toString(),
+      role: user.role,
+      email: user.email,
+    };
+    const token = signAccessToken(payload);
+    res.cookie('campus360_token', token, getCookieOptions(24 * 60 * 60 * 1000));
+    sendSuccess(res, { token }, 'Access token refreshed');
+  } catch {
+    throw unauthorized('Invalid or expired refresh token');
+  }
+});
+
 export const logout = asyncHandler(async (_req: Request, res: Response) => {
-  res.clearCookie('campus360_token');
+  const opts = getClearCookieOptions();
+  res.clearCookie('campus360_token', opts);
+  res.clearCookie('campus360_refresh', opts);
   sendSuccess(res, null, 'Signed out successfully');
 });
 
