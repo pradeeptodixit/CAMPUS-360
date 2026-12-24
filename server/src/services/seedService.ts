@@ -239,7 +239,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
   await cse.save();
 
   // Rooms for Digital Twin & Scheduling (centered around campus coordinates)
-  const [room101, room204, labAI, auditorium, library, deskIT, deskAdmin] = await Room.create([
+  const [room101, room204, labAI, auditorium] = await Room.create([
     {
       institutionId: institution._id,
       departmentId: cse._id,
@@ -448,7 +448,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
   // Assignments & Submissions
   const now = Date.now();
   const day = 24 * 60 * 60 * 1000;
-  const [asn1, asn2, asn3, asn4] = await Assignment.create([
+  const [asn1, asn2] = await Assignment.create([
     {
       institutionId: institution._id,
       courseId: courseMern._id,
@@ -607,7 +607,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
   ]);
 
   // Events, Registrations & Certificates
-  const [ev1, ev2, ev3, ev4] = await Event.create([
+  const [ev1, ev2, , ev4] = await Event.create([
     {
       institutionId: institution._id,
       departmentId: cse._id,
@@ -865,7 +865,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
   ]);
 
   // Community Discussions
-  const [disc1, disc2] = await Discussion.create([
+  const [disc1] = await Discussion.create([
     {
       institutionId: institution._id,
       authorId: stu1._id,
@@ -902,7 +902,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
   });
 
   // Smart Helpdesk Tickets
-  const [t1, t2] = await Ticket.create([
+  const [t1] = await Ticket.create([
     {
       institutionId: institution._id,
       departmentId: cse._id,

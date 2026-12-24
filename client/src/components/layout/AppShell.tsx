@@ -119,7 +119,8 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
   };
 
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
