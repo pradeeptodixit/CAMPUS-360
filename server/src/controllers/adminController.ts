@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { AuditLog, Department, Institution, User } from '../models/index.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/apiResponse.js';
-import { notFound } from '../utils/AppError.js';
+import { forbidden, notFound } from '../utils/AppError.js';
 import { USER_ROLES } from '../types/index.js';
 import { recordAudit } from '../services/auditService.js';
 
@@ -75,6 +75,14 @@ export const listUsers = asyncHandler(async (req: Request, res: Response) => {
 export const updateUserRoleOrStatus = asyncHandler(async (req: Request, res: Response) => {
   const user = await User.findOne({ _id: req.params.id, institutionId: req.user!.institutionId });
   if (!user) throw notFound('User not found');
+
+  // Prevent ADMIN from escalating privileges to SUPER_ADMIN or modifying SUPER_ADMIN accounts
+  if (user.role === 'SUPER_ADMIN' && req.user!.role !== 'SUPER_ADMIN') {
+    throw forbidden('Only a SUPER_ADMIN may modify another SUPER_ADMIN account');
+  }
+  if (req.body.role === 'SUPER_ADMIN' && req.user!.role !== 'SUPER_ADMIN') {
+    throw forbidden('Only a SUPER_ADMIN may assign the SUPER_ADMIN role');
+  }
 
   if (req.body.role && USER_ROLES.includes(req.body.role)) {
     user.role = req.body.role;

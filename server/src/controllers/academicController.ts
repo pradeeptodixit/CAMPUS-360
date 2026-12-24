@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Request, Response } from 'express';
 import {
   Announcement,
@@ -43,8 +44,9 @@ export const listCourses = asyncHandler(async (req: Request, res: Response) => {
       : [];
   const enrolledMap = new Map(enrollments.map((e) => [e.courseId.toString(), e]));
 
+  const instObjectId = new mongoose.Types.ObjectId(institutionId);
   const enrollmentCounts = await Enrollment.aggregate([
-    { $match: { institutionId: courses[0]?.institutionId, status: 'ACTIVE' } },
+    { $match: { institutionId: instObjectId, status: 'ACTIVE' } },
     { $group: { _id: '$courseId', count: { $sum: 1 } } },
   ]);
   const countMap = new Map(enrollmentCounts.map((c) => [c._id.toString(), c.count]));
@@ -153,8 +155,9 @@ export const listAssignments = asyncHandler(async (req: Request, res: Response) 
     return sendSuccess(res, data, 'Assignments retrieved');
   }
 
+  const instObjectId = new mongoose.Types.ObjectId(institutionId);
   const counts = await Submission.aggregate([
-    { $match: { institutionId: assignments[0]?.institutionId } },
+    { $match: { institutionId: instObjectId } },
     {
       $group: {
         _id: '$assignmentId',

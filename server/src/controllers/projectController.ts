@@ -13,6 +13,12 @@ const canViewProject = (project: InstanceType<typeof Project>, userId: string, r
   return project.members.some((m) => m.userId.toString() === userId);
 };
 
+const canModifyProject = (project: InstanceType<typeof Project>, userId: string, role: string) => {
+  if (['ADMIN', 'SUPER_ADMIN'].includes(role)) return true;
+  if (project.ownerId.toString() === userId) return true;
+  return project.members.some((m) => m.userId.toString() === userId);
+};
+
 export const listProjects = asyncHandler(async (req: Request, res: Response) => {
   const { institutionId, userId, role } = req.user!;
   const filter: Record<string, unknown> = { institutionId };
@@ -89,7 +95,7 @@ export const addProjectTask = asyncHandler(async (req: Request, res: Response) =
   const { institutionId, userId, role } = req.user!;
   const project = await Project.findOne({ _id: req.params.id, institutionId });
   if (!project) throw notFound('Project not found');
-  if (!canViewProject(project, userId, role)) throw forbidden();
+  if (!canModifyProject(project, userId, role)) throw forbidden('Only project team members can add tasks');
 
   const task = await ProjectTask.create({
     ...req.body,
@@ -109,9 +115,15 @@ export const addProjectTask = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const updateProjectTask = asyncHandler(async (req: Request, res: Response) => {
-  const { institutionId } = req.user!;
+  const { institutionId, userId, role } = req.user!;
   const task = await ProjectTask.findOne({ _id: req.params.taskId, institutionId });
   if (!task) throw notFound('Task not found');
+
+  const project = await Project.findOne({ _id: task.projectId, institutionId });
+  if (!project) throw notFound('Parent project not found');
+  if (!canModifyProject(project, userId, role)) {
+    throw forbidden('Only project team members or admins may update project tasks');
+  }
 
   if (req.body.status) task.status = req.body.status;
   if (req.body.title) task.title = req.body.title;
@@ -136,7 +148,7 @@ export const addMilestone = asyncHandler(async (req: Request, res: Response) => 
   const { institutionId, userId, role } = req.user!;
   const project = await Project.findOne({ _id: req.params.id, institutionId });
   if (!project) throw notFound('Project not found');
-  if (!canViewProject(project, userId, role)) throw forbidden();
+  if (!canModifyProject(project, userId, role)) throw forbidden('Only project team members can add tasks');
 
   project.milestones.push({
     title: req.body.title,
@@ -151,7 +163,7 @@ export const addProjectComment = asyncHandler(async (req: Request, res: Response
   const { institutionId, userId, role } = req.user!;
   const project = await Project.findOne({ _id: req.params.id, institutionId });
   if (!project) throw notFound('Project not found');
-  if (!canViewProject(project, userId, role)) throw forbidden();
+  if (!canModifyProject(project, userId, role)) throw forbidden('Only project team members can add tasks');
 
   project.comments.push({
     userId: userId as unknown as typeof project.comments[0]['userId'],
