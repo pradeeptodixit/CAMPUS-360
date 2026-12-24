@@ -1,41 +1,35 @@
 # CAMPUS360 — Testing & Verification Report
 
 **Creator:** Pradeepto Dixit  
-**Verification Date:** December 24, 2026
+**Audit Date:** December 25, 2026
 
 ## Summary Table
 
 | Check | Status | Actual Result |
 | :--- | :--- | :--- |
 | Server TypeScript & Build (`tsc`) | VERIFIED | Exit code 0, zero errors |
-| Client TypeScript & Production Build (`vite build`) | VERIFIED | Exit code 0, 2119 modules transformed, route-level chunks |
+| Client TypeScript & Production Build (`vite build`) | VERIFIED | Exit code 0, 2119 modules transformed |
 | Server ESLint (`--max-warnings 0`) | VERIFIED | 0 errors, 0 warnings |
 | Client ESLint (`--max-warnings 0`) | VERIFIED | 0 errors, 0 warnings |
-| Backend Integration Tests (Vitest + Supertest + MongoDB 7.0.24) | VERIFIED | **10/10 test files passed, 37/37 tests passed** |
+| Backend Integration Tests (Vitest + Supertest + MongoDB 7.0.24) | VERIFIED | **11/11 test files passed, 45/45 tests passed** |
 | Frontend Unit Tests (Vitest + Testing Library) | VERIFIED | **4/4 test files passed, 8/8 tests passed** |
+| Playwright Browser E2E (Headless Edge + Express + MongoDB + Vite) | VERIFIED | **10/10 scenarios passed (19.8s)** |
 | Public Website Link-Ban Audit (`tests/audit-public-links.mjs`) | VERIFIED | **43 client source files scanned, 0 violations** |
-| Playwright Browser E2E | NOT IMPLEMENTED | Not executed in this headless build environment |
 
-## Defect Found & Resolved During QA
-1. **Knowledge Assistant false-positive grounding:** The initial test `"Zebra quantum submarine policy?"` matched the generic token `"policy"` in a document title and returned `grounded: true`. Fixed in `server/src/controllers/campusOpsController.ts` by expanding domain stop words (`policy`, `policies`, `rule`, `rules`, `guide`, `guideline`, `guidelines`, `document`, `campus`, `university`, etc.). Re-verified passing.
-2. **Vite client environment types:** Added `client/src/vite-env.d.ts` to resolve `ImportMeta.env` typing during strict TypeScript compilation.
-3. **ESLint strict zero-warning compliance:** Resolved unused variables in demo seeder, Express global namespace lint directive, and React hook dependency annotation.
-4. **Multiple attribution assertions in UI tests:** Updated Testing Library assertions to use `getAllByText` reflecting deliberate dual attribution on hero/brand/footer surfaces.
+## Defects Discovered & Fixed During Production Readiness Audit
+1. **GitHub repository URL mismatch:** Fixed `pradeeptodixit/campus360` → `pradeeptodixit/CAMPUS-360` in `README.md` and `documentation/DEPLOYMENT.md`.
+2. **Production secret fail-closed validation:** Hardened `server/src/config/env.ts` to refuse startup in production if `MONGODB_URI`, strong distinct `JWT_SECRET` / `JWT_REFRESH_SECRET` (`>=32` chars), or `USE_IN_MEMORY_DB=false` are violated.
+3. **Silent production demo seeding:** Changed `AUTO_SEED_DEMO` and `ENABLE_DEMO_LOGIN_HELPER` defaults to `false` in production, updated `render.yaml` and `docker-compose.yml`, and added production-safe `bootstrapInstitution()` service.
+4. **Hardcoded Super Admin password in frontend bundle:** Removed all hardcoded credentials from `LoginPage.tsx` and introduced gated `GET /api/v1/public/demo-config` (never returns `SUPER_ADMIN` or `BOOTSTRAP_ADMIN_PASSWORD`).
+5. **Emergency fictional contacts:** Added `isDemo` and `verificationStatus` (`VERIFIED_INSTITUTIONAL` vs `DEMO_RECORD`) to `EmergencyAlert` schema and UI; replaced fictional phone numbers with explicit non-real demo placeholder notices.
+6. **Project task mutation authorization gap:** Added `canModifyProject()` checks on `addProjectTask`, `updateProjectTask`, `addMilestone`, and `addProjectComment`.
+7. **Admin role-escalation gap:** Blocked `ADMIN` from assigning `SUPER_ADMIN` or modifying `SUPER_ADMIN` accounts in `adminController.ts`.
+8. **Empty-array MongoDB aggregation bug:** Replaced `courses[0]?.institutionId`, `assignments[0]?.institutionId`, and `tokens[0]?.institutionId` with `new mongoose.Types.ObjectId(institutionId)`.
+9. **Queue privacy leak:** Scoped `GET /api/v1/queues` so students only see their own tokens plus anonymized service queue counts.
+10. **Cross-origin cookie & refresh flow:** Added `verifyRefreshToken`, `POST /api/v1/auth/refresh`, production `SameSite=None; Secure` cookie flags, and matching `clearCookie` options on logout.
+11. **Modal form accessibility:** Added explicit `htmlFor`/`id` bindings to the Publish Assignment modal in `AcademicsPage.tsx` (caught by Playwright E2E).
 
-## Backend Test Suites (37/37 Passing)
-- `src/tests/api.test.ts` (13 tests) — Health, JWT 401 guard, STUDENT-only registration guard, RBAC 403, dashboard data, scheduling conflicts, duplicate event guard, certificate verify, Success Radar, Campus Pulse privacy note, Knowledge Assistant grounding, Helpdesk workflow, Skill self-verification block, Global Search.
-- `src/tests/auth.test.ts` (4 tests) — Invalid login rejection, `passwordHash` redaction, preference persistence, JSON data export with attribution.
-- `src/tests/academics.test.ts` (4 tests) — Courses, assignment publish/submit, grading authorization, max-score validation.
-- `src/tests/events.test.ts` (2 tests) — Atomic 1-seat capacity + waitlist overflow, QR check-in + certificate issuance.
-- `src/tests/projects.test.ts` (2 tests) — Private `TEAM_ONLY` workspace isolation, task completion progress recomputation.
-- `src/tests/community.test.ts` (1 test) — Upvote toggle, verified answer reply, moderation RBAC.
-- `src/tests/operations.test.ts` (4 tests) — Wallet overdraft guard, queue token ETA/cancel, Digital Twin rooms, feedback toggle & emergency ack.
-- `src/tests/security.test.ts` (2 tests) — Cross-institution tenant isolation, NoSQL `$ne` operator sanitization.
-- `src/tests/schedule.test.ts` (2 tests) — Touching boundary slot validity, invalid time range rejection.
-- `src/tests/intelligence.test.ts` (3 tests) — Non-punitive Radar disclaimers, small-cohort suppression in Campus Pulse, transparent opportunity notes.
-
-## Frontend Test Suites (8/8 Passing)
-- `src/tests/branding.test.tsx` (3 tests) — Prominent hero `PRADEEPTO DIXIT` attribution, zero banned links on Landing & About pages.
-- `src/tests/auth.test.tsx` (2 tests) — Login attribution & role quick-fill buttons, public Certificate Verification screen.
-- `src/tests/components.test.tsx` (2 tests) — Design system UI primitives (`Button`, `Badge`, `StatCard`, `EmptyState`, `Tabs`).
-- `src/tests/i18n.test.ts` (1 test) — Complete English/Hindi key parity with non-empty values.
+## Automated Test Suites
+- **Backend (`server/src/tests/`):** `api.test.ts` (13), `production-security.test.ts` (8), `auth.test.ts` (4), `academics.test.ts` (4), `operations.test.ts` (4), `intelligence.test.ts` (3), `events.test.ts` (2), `projects.test.ts` (2), `schedule.test.ts` (2), `security.test.ts` (2), `community.test.ts` (1).
+- **Frontend (`client/src/tests/`):** `branding.test.tsx` (3), `auth.test.tsx` (2), `components.test.tsx` (2), `i18n.test.ts` (1).
+- **Playwright E2E (`tests/e2e/campus360.spec.ts`):** All 10 required flows covering public link bans, creator branding, student registration, student dashboard/academics, faculty assignment publish, dept admin view, campus admin emergency `DEMO_RECORD` & helpdesk, super admin bootstrap login & audit logs, public certificate verification & events, project studio tasks, and student `/app/admin` denial.

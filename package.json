@@ -23,9 +23,13 @@
     "test:client": "npm run test --prefix client",
     "test": "npm run test:server && npm run test:client",
     "seed": "npm run seed --prefix server",
+    "test:e2e": "playwright test",
     "audit:public-links": "node tests/audit-public-links.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }
