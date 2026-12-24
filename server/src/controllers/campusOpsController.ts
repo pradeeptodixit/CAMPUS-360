@@ -191,7 +191,11 @@ export const askKnowledgeAssistant = asyncHandler(async (req: Request, res: Resp
   const question = String(req.body.question || '').trim();
   if (question.length < 3) throw badRequest('Please enter a question');
 
-  const stopWords = new Set(['the', 'what', 'is', 'are', 'for', 'and', 'how', 'can', 'about', 'does', 'with', 'your', 'our']);
+  const stopWords = new Set([
+    'the', 'what', 'is', 'are', 'for', 'and', 'how', 'can', 'about', 'does', 'with', 'your', 'our',
+    'policy', 'policies', 'rule', 'rules', 'guide', 'guideline', 'guidelines', 'document', 'campus',
+    'college', 'university', 'info', 'information', 'tell', 'please', 'explain',
+  ]);
   const tokens = question
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
