@@ -1,6 +1,7 @@
 export { Institution, type IInstitution } from './Institution.js';
 export { Department, type IDepartment } from './Department.js';
 export { User, type IUser } from './User.js';
+export { RefreshSession, type IRefreshSession } from './RefreshSession.js';
 export { Course, Enrollment, type ICourse, type IEnrollment } from './Course.js';
 export {
   Assignment,

@@ -3,15 +3,23 @@ import bcrypt from 'bcryptjs';
 import {
   Department,
   Institution,
+  RefreshSession,
   User,
 } from '../models/index.js';
 import { env } from '../config/env.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { badRequest, conflict, unauthorized } from '../utils/AppError.js';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt.js';
+import {
+  hashToken,
+  REFRESH_TTL_MS,
+  signAccessToken,
+  signRefreshToken,
+  verifyRefreshToken,
+} from '../utils/jwt.js';
 import { recordAudit } from '../services/auditService.js';
 import { generateCode } from '../utils/sanitize.js';
+import { AuthPayload } from '../types/index.js';
 
 const getCookieOptions = (maxAgeMs: number) => ({
   httpOnly: true,
@@ -28,6 +36,32 @@ const getClearCookieOptions = () => ({
   path: '/',
 });
 
+const issueSessionCookies = async (
+  req: Request,
+  res: Response,
+  payload: AuthPayload,
+  options?: { familyId?: string }
+): Promise<{ accessToken: string; refreshJti: string }> => {
+  const accessToken = signAccessToken(payload);
+  const refresh = signRefreshToken(payload, { familyId: options?.familyId });
+
+  await RefreshSession.create({
+    userId: payload.userId,
+    institutionId: payload.institutionId,
+    jti: refresh.jti,
+    familyId: refresh.familyId,
+    tokenHash: hashToken(refresh.token),
+    expiresAt: refresh.expiresAt,
+    ipAddress: req.ip,
+    userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 200) : undefined,
+  });
+
+  res.cookie('campus360_token', accessToken, getCookieOptions(24 * 60 * 60 * 1000));
+  res.cookie('campus360_refresh', refresh.token, getCookieOptions(REFRESH_TTL_MS));
+
+  return { accessToken, refreshJti: refresh.jti };
+};
+
 export const getPublicInstitutions = asyncHandler(async (_req: Request, res: Response) => {
   const institutions = await Institution.find({ isActive: true }).select('name code tagline location');
   const departments = await Department.find({ isActive: true }).select('name code institutionId building');
@@ -36,25 +70,29 @@ export const getPublicInstitutions = asyncHandler(async (_req: Request, res: Res
 
 /**
  * Returns evaluation-only demo login helper accounts ONLY when explicitly enabled
- * via ENABLE_DEMO_LOGIN_HELPER=true (disabled by default in production).
- * NEVER returns BOOTSTRAP_ADMIN_PASSWORD or production administrator credentials.
+ * (and in production ONLY inside an explicitly flagged ISOLATED_EVAL_ENV=true).
+ * NEVER returns SUPER_ADMIN or bootstrap administrator credentials.
  */
 export const getPublicDemoConfig = asyncHandler(async (_req: Request, res: Response) => {
-  if (!env.ENABLE_DEMO_LOGIN_HELPER) {
+  const allowedInEnv = env.NODE_ENV !== 'production' || env.ISOLATED_EVAL_ENV;
+  if (!allowedInEnv || !env.ENABLE_DEMO_LOGIN_HELPER || !env.DEMO_ACCOUNT_PASSWORD) {
     return sendSuccess(res, { enabled: false, accounts: [] }, 'Demo login helper is disabled');
   }
+
+  const bootstrapEmail = env.BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const candidates = [
+    { label: 'Student', email: 'student@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'STUDENT' },
+    { label: 'Faculty', email: 'faculty@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'FACULTY' },
+    { label: 'Dept Admin', email: 'hod.cse@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'DEPARTMENT_ADMIN' },
+    { label: 'Campus Admin', email: 'campusadmin@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'ADMIN' },
+  ].filter((a) => a.email.toLowerCase() !== bootstrapEmail);
 
   return sendSuccess(
     res,
     {
       enabled: true,
       warning: 'Isolated evaluation-only demo accounts. Never use with real institutional data.',
-      accounts: [
-        { label: 'Student', email: 'student@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'STUDENT' },
-        { label: 'Faculty', email: 'faculty@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'FACULTY' },
-        { label: 'Dept Admin', email: 'hod.cse@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'DEPARTMENT_ADMIN' },
-        { label: 'Campus Admin', email: 'campusadmin@campus360.edu', password: env.DEMO_ACCOUNT_PASSWORD, role: 'ADMIN' },
-      ],
+      accounts: candidates,
     },
     'Evaluation demo configuration'
   );
@@ -97,23 +135,20 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     passwordHash,
     institutionalId: finalInstId,
     role: 'STUDENT', // Public registration is strictly STUDENT only
+    isDemoAccount: false,
     semester: semester || 1,
     yearOfStudy: yearOfStudy || 1,
     interests: interests || [],
   });
 
-  const payload = {
+  const payload: AuthPayload = {
     userId: user._id.toString(),
     institutionId: user.institutionId.toString(),
     departmentId: user.departmentId?.toString(),
     role: user.role,
     email: user.email,
   };
-  const token = signAccessToken(payload);
-  const refreshToken = signRefreshToken(payload);
-
-  res.cookie('campus360_token', token, getCookieOptions(24 * 60 * 60 * 1000));
-  res.cookie('campus360_refresh', refreshToken, getCookieOptions(30 * 24 * 60 * 60 * 1000));
+  const { accessToken } = await issueSessionCookies(req, res, payload);
 
   await recordAudit({
     institutionId: institution._id,
@@ -129,13 +164,19 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     .populate('institutionId', 'name code tagline')
     .populate('departmentId', 'name code building');
 
-  sendSuccess(res, { token, user: populated }, 'Account created successfully', 201);
+  // Never include refreshToken in JSON responses
+  sendSuccess(res, { token: accessToken, user: populated }, 'Account created successfully', 201);
 });
 
 export const login = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body;
   const user = await User.findOne({ email: email.toLowerCase() }).select('+passwordHash');
   if (!user || !user.isActive) {
+    throw unauthorized('Invalid email or password');
+  }
+
+  // Defense-in-depth: block demo accounts in real non-isolated production environments
+  if (user.isDemoAccount && env.NODE_ENV === 'production' && !env.ISOLATED_EVAL_ENV) {
     throw unauthorized('Invalid email or password');
   }
 
@@ -147,18 +188,14 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   user.lastLoginAt = new Date();
   await user.save();
 
-  const payload = {
+  const payload: AuthPayload = {
     userId: user._id.toString(),
     institutionId: user.institutionId.toString(),
     departmentId: user.departmentId?.toString(),
     role: user.role,
     email: user.email,
   };
-  const token = signAccessToken(payload);
-  const refreshToken = signRefreshToken(payload);
-
-  res.cookie('campus360_token', token, getCookieOptions(24 * 60 * 60 * 1000));
-  res.cookie('campus360_refresh', refreshToken, getCookieOptions(30 * 24 * 60 * 60 * 1000));
+  const { accessToken } = await issueSessionCookies(req, res, payload);
 
   await recordAudit({
     institutionId: user.institutionId,
@@ -174,36 +211,151 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
     .populate('institutionId', 'name code tagline')
     .populate('departmentId', 'name code building');
 
-  sendSuccess(res, { token, user: populated }, 'Login successful');
+  // Never include refreshToken in JSON responses
+  sendSuccess(res, { token: accessToken, user: populated }, 'Login successful');
 });
 
 export const refreshSession = asyncHandler(async (req: Request, res: Response) => {
-  const rawToken = req.cookies?.campus360_refresh || (req.body?.refreshToken as string | undefined);
+  const rawToken = req.cookies?.campus360_refresh as string | undefined;
   if (!rawToken) {
     throw unauthorized('Refresh token is missing');
   }
+
+  let decoded;
   try {
-    const decoded = verifyRefreshToken(rawToken);
-    const user = await User.findById(decoded.userId).select('isActive institutionId departmentId role email');
-    if (!user || !user.isActive) {
-      throw unauthorized('Account is inactive');
-    }
-    const payload = {
-      userId: user._id.toString(),
-      institutionId: user.institutionId.toString(),
-      departmentId: user.departmentId?.toString(),
-      role: user.role,
-      email: user.email,
-    };
-    const token = signAccessToken(payload);
-    res.cookie('campus360_token', token, getCookieOptions(24 * 60 * 60 * 1000));
-    sendSuccess(res, { token }, 'Access token refreshed');
+    decoded = verifyRefreshToken(rawToken);
   } catch {
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
     throw unauthorized('Invalid or expired refresh token');
   }
+
+  const session = await RefreshSession.findOne({ jti: decoded.jti });
+  if (!session) {
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
+    throw unauthorized('Refresh session not found or expired');
+  }
+
+  const incomingHash = hashToken(rawToken);
+  if (session.tokenHash !== incomingHash) {
+    await RefreshSession.updateMany(
+      { familyId: session.familyId, revokedAt: { $exists: false } },
+      { revokedAt: new Date(), revokedReason: 'REUSE_DETECTED' }
+    );
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
+    throw unauthorized('Refresh token integrity check failed');
+  }
+
+  // Reuse detection: presenting an already-revoked token revokes the entire token family
+  if (session.revokedAt) {
+    await RefreshSession.updateMany(
+      { familyId: session.familyId, revokedAt: { $exists: false } },
+      { revokedAt: new Date(), revokedReason: 'REUSE_DETECTED' }
+    );
+    await recordAudit({
+      institutionId: session.institutionId,
+      actorId: session.userId,
+      action: 'REFRESH_TOKEN_REUSE_DETECTED',
+      resourceType: 'RefreshSession',
+      resourceId: session.jti,
+      ipAddress: req.ip,
+    });
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
+    throw unauthorized('Refresh token has been revoked');
+  }
+
+  if (session.expiresAt.getTime() <= Date.now()) {
+    session.revokedAt = new Date();
+    session.revokedReason = 'ROTATED';
+    await session.save();
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
+    throw unauthorized('Refresh session has expired');
+  }
+
+  const user = await User.findById(decoded.userId).select('isActive isDemoAccount institutionId departmentId role email');
+  if (!user || !user.isActive || (user.isDemoAccount && env.NODE_ENV === 'production' && !env.ISOLATED_EVAL_ENV)) {
+    session.revokedAt = new Date();
+    session.revokedReason = 'ADMIN_REVOKED';
+    await session.save();
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
+    throw unauthorized('Account is inactive');
+  }
+
+  const payload: AuthPayload = {
+    userId: user._id.toString(),
+    institutionId: user.institutionId.toString(),
+    departmentId: user.departmentId?.toString(),
+    role: user.role,
+    email: user.email,
+  };
+
+  // Atomic rotation: ensure concurrent reuse of the same jti cannot both succeed
+  const rotated = signRefreshToken(payload, { familyId: session.familyId });
+  const claimed = await RefreshSession.findOneAndUpdate(
+    { _id: session._id, revokedAt: { $exists: false } },
+    {
+      $set: {
+        revokedAt: new Date(),
+        revokedReason: 'ROTATED',
+        replacedByJti: rotated.jti,
+      },
+    },
+    { new: true }
+  );
+
+  if (!claimed) {
+    await RefreshSession.updateMany(
+      { familyId: session.familyId, revokedAt: { $exists: false } },
+      { revokedAt: new Date(), revokedReason: 'REUSE_DETECTED' }
+    );
+    res.clearCookie('campus360_token', getClearCookieOptions());
+    res.clearCookie('campus360_refresh', getClearCookieOptions());
+    throw unauthorized('Refresh token reuse detected');
+  }
+
+  await RefreshSession.create({
+    userId: payload.userId,
+    institutionId: payload.institutionId,
+    jti: rotated.jti,
+    familyId: rotated.familyId,
+    tokenHash: hashToken(rotated.token),
+    expiresAt: rotated.expiresAt,
+    ipAddress: req.ip,
+    userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 200) : undefined,
+  });
+
+  const accessToken = signAccessToken(payload);
+  res.cookie('campus360_token', accessToken, getCookieOptions(24 * 60 * 60 * 1000));
+  res.cookie('campus360_refresh', rotated.token, getCookieOptions(REFRESH_TTL_MS));
+
+  // Never include refreshToken in JSON response
+  sendSuccess(res, { token: accessToken }, 'Access token refreshed');
 });
 
-export const logout = asyncHandler(async (_req: Request, res: Response) => {
+export const logout = asyncHandler(async (req: Request, res: Response) => {
+  const rawToken = req.cookies?.campus360_refresh as string | undefined;
+  if (rawToken) {
+    try {
+      const decoded = verifyRefreshToken(rawToken);
+      await RefreshSession.updateMany(
+        { familyId: decoded.familyId, revokedAt: { $exists: false } },
+        { revokedAt: new Date(), revokedReason: 'LOGOUT' }
+      );
+    } catch {
+      // Hash lookup fallback if token expired/invalid signature — do not log token
+      const tokenHash = hashToken(rawToken);
+      await RefreshSession.updateMany(
+        { tokenHash, revokedAt: { $exists: false } },
+        { revokedAt: new Date(), revokedReason: 'LOGOUT' }
+      );
+    }
+  }
+
   const opts = getClearCookieOptions();
   res.clearCookie('campus360_token', opts);
   res.clearCookie('campus360_refresh', opts);
