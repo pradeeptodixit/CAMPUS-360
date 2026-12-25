@@ -50,6 +50,35 @@ describe('Production Security Configuration & Authorization Hardening', () => {
     });
     expect(prod.AUTO_SEED_DEMO).toBe(false);
     expect(prod.ENABLE_DEMO_LOGIN_HELPER).toBe(false);
+    expect(prod.BOOTSTRAP_ADMIN_PASSWORD).toBe('');
+  });
+
+  it('rejects production demo credentials unless ISOLATED_EVAL_ENV=true and non-default demo password are set', () => {
+    const baseProd = {
+      NODE_ENV: 'production',
+      MONGODB_URI: 'mongodb+srv://user:pass@cluster.mongodb.net/campus360',
+      JWT_SECRET: 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0',
+      JWT_REFRESH_SECRET: 'z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4j3i2h1g0',
+    };
+
+    expect(() => validateEnv({ ...baseProd, AUTO_SEED_DEMO: 'true' })).toThrow(/ISOLATED_EVAL_ENV/);
+    expect(() => validateEnv({ ...baseProd, ENABLE_DEMO_LOGIN_HELPER: 'true' })).toThrow(/ISOLATED_EVAL_ENV/);
+    expect(() =>
+      validateEnv({ ...baseProd, AUTO_SEED_DEMO: 'true', ISOLATED_EVAL_ENV: 'true' })
+    ).toThrow(/DEMO_ACCOUNT_PASSWORD/);
+    expect(() =>
+      validateEnv({ ...baseProd, BOOTSTRAP_ADMIN_PASSWORD: 'Campus360@Admin2026' })
+    ).toThrow(/BOOTSTRAP_ADMIN_PASSWORD/);
+
+    const allowedEval = validateEnv({
+      ...baseProd,
+      AUTO_SEED_DEMO: 'true',
+      ENABLE_DEMO_LOGIN_HELPER: 'true',
+      ISOLATED_EVAL_ENV: 'true',
+      DEMO_ACCOUNT_PASSWORD: 'UniqueIsolatedEvalPass#2026!',
+    });
+    expect(allowedEval.ISOLATED_EVAL_ENV).toBe(true);
+    expect(allowedEval.DEMO_ACCOUNT_PASSWORD).toBe('UniqueIsolatedEvalPass#2026!');
   });
 
   it('never exposes SUPER_ADMIN or bootstrap password in /public/demo-config', async () => {

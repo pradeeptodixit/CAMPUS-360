@@ -1,7 +1,7 @@
 # CAMPUS360 — Testing & Verification Report
 
 **Creator:** Pradeepto Dixit  
-**Audit Date:** December 25, 2026
+**Security & Correctness Review Date:** December 25, 2026
 
 ## Summary Table
 
@@ -11,25 +11,41 @@
 | Client TypeScript & Production Build (`vite build`) | VERIFIED | Exit code 0, 2119 modules transformed |
 | Server ESLint (`--max-warnings 0`) | VERIFIED | 0 errors, 0 warnings |
 | Client ESLint (`--max-warnings 0`) | VERIFIED | 0 errors, 0 warnings |
-| Backend Integration Tests (Vitest + Supertest + MongoDB 7.0.24) | VERIFIED | **11/11 test files passed, 45/45 tests passed** |
+| Backend Integration Tests (Vitest + Supertest + MongoDB 7.0.24) | VERIFIED | **14/14 test files passed, 60/60 tests passed** |
 | Frontend Unit Tests (Vitest + Testing Library) | VERIFIED | **4/4 test files passed, 8/8 tests passed** |
-| Playwright Browser E2E (Headless Edge + Express + MongoDB + Vite) | VERIFIED | **10/10 scenarios passed (19.8s)** |
+| Playwright Browser E2E (Headless Edge + Express + MongoDB + Vite) | VERIFIED | **10/10 scenarios passed (35.3s)** |
 | Public Website Link-Ban Audit (`tests/audit-public-links.mjs`) | VERIFIED | **43 client source files scanned, 0 violations** |
 
-## Defects Discovered & Fixed During Production Readiness Audit
-1. **GitHub repository URL mismatch:** Fixed `pradeeptodixit/campus360` → `pradeeptodixit/CAMPUS-360` in `README.md` and `documentation/DEPLOYMENT.md`.
-2. **Production secret fail-closed validation:** Hardened `server/src/config/env.ts` to refuse startup in production if `MONGODB_URI`, strong distinct `JWT_SECRET` / `JWT_REFRESH_SECRET` (`>=32` chars), or `USE_IN_MEMORY_DB=false` are violated.
-3. **Silent production demo seeding:** Changed `AUTO_SEED_DEMO` and `ENABLE_DEMO_LOGIN_HELPER` defaults to `false` in production, updated `render.yaml` and `docker-compose.yml`, and added production-safe `bootstrapInstitution()` service.
-4. **Hardcoded Super Admin password in frontend bundle:** Removed all hardcoded credentials from `LoginPage.tsx` and introduced gated `GET /api/v1/public/demo-config` (never returns `SUPER_ADMIN` or `BOOTSTRAP_ADMIN_PASSWORD`).
-5. **Emergency fictional contacts:** Added `isDemo` and `verificationStatus` (`VERIFIED_INSTITUTIONAL` vs `DEMO_RECORD`) to `EmergencyAlert` schema and UI; replaced fictional phone numbers with explicit non-real demo placeholder notices.
-6. **Project task mutation authorization gap:** Added `canModifyProject()` checks on `addProjectTask`, `updateProjectTask`, `addMilestone`, and `addProjectComment`.
-7. **Admin role-escalation gap:** Blocked `ADMIN` from assigning `SUPER_ADMIN` or modifying `SUPER_ADMIN` accounts in `adminController.ts`.
-8. **Empty-array MongoDB aggregation bug:** Replaced `courses[0]?.institutionId`, `assignments[0]?.institutionId`, and `tokens[0]?.institutionId` with `new mongoose.Types.ObjectId(institutionId)`.
-9. **Queue privacy leak:** Scoped `GET /api/v1/queues` so students only see their own tokens plus anonymized service queue counts.
-10. **Cross-origin cookie & refresh flow:** Added `verifyRefreshToken`, `POST /api/v1/auth/refresh`, production `SameSite=None; Secure` cookie flags, and matching `clearCookie` options on logout.
-11. **Modal form accessibility:** Added explicit `htmlFor`/`id` bindings to the Publish Assignment modal in `AcademicsPage.tsx` (caught by Playwright E2E).
+## Security & Correctness Fixes Applied (Focused Review)
 
-## Automated Test Suites
-- **Backend (`server/src/tests/`):** `api.test.ts` (13), `production-security.test.ts` (8), `auth.test.ts` (4), `academics.test.ts` (4), `operations.test.ts` (4), `intelligence.test.ts` (3), `events.test.ts` (2), `projects.test.ts` (2), `schedule.test.ts` (2), `security.test.ts` (2), `community.test.ts` (1).
-- **Frontend (`client/src/tests/`):** `branding.test.tsx` (3), `auth.test.tsx` (2), `components.test.tsx` (2), `i18n.test.ts` (1).
-- **Playwright E2E (`tests/e2e/campus360.spec.ts`):** All 10 required flows covering public link bans, creator branding, student registration, student dashboard/academics, faculty assignment publish, dept admin view, campus admin emergency `DEMO_RECORD` & helpdesk, super admin bootstrap login & audit logs, public certificate verification & events, project studio tasks, and student `/app/admin` denial.
+### 1. Production Bootstrap Idempotency & Conflict Handling
+- Refactored `server/src/services/bootstrapService.ts` so **Institution**, **default Department**, and **Super Admin** provisioning are independently idempotent.
+- Removed the early return that previously skipped provisioning when an unrelated `SUPER_ADMIN` existed.
+- Added explicit conflict failure if `BOOTSTRAP_ADMIN_EMAIL` already belongs to a non-`SUPER_ADMIN` account (never silently escalates or ignores).
+- Guaranteed no default password is ever used in production (`validateEnv` sets `BOOTSTRAP_ADMIN_PASSWORD` to `''` when unset in prod, and `bootstrapInstitution` rejects missing or known-default passwords in production).
+
+### 2. Refresh-Token Rotation, Revocation & Reuse Detection
+- Added `server/src/models/RefreshSession.ts` with unique `jti`, `familyId`, SHA-256 `tokenHash` (raw tokens are never stored or logged), and MongoDB TTL expiration index.
+- Updated `server/src/utils/jwt.ts` with `jti`/`familyId` claims and `hashToken()`.
+- Updated `server/src/controllers/authController.ts` so `register`, `login`, and `refreshSession` persist hashed sessions, atomically rotate refresh tokens on refresh, detect revoked-token reuse and revoke the entire session family, revoke the session server-side on `logout`, and **never** expose refresh tokens in JSON API responses.
+- Preserved `HttpOnly`, `SameSite=None; Secure` (production) / `SameSite=Lax` (dev) cookie flags.
+
+### 3. Granular Project Studio Authorization
+- Hardened `server/src/controllers/projectController.ts` and `server/src/validators/index.ts` to distinguish project **owner / `LEAD` / global admin** from ordinary **`CONTRIBUTOR`** members and outsiders.
+- Enforced same-institution `departmentId` validation on project creation and project-member validation on `assigneeId`.
+- Downgraded self-joiners unconditionally to `CONTRIBUTOR` and blocked joining `TEAM_ONLY` or `COMPLETED` projects.
+- Restricted `addMilestone`, `deleteProjectTask`, `deleteProject`, `requestMentor`, and task metadata edits (`title`, `priority`, `assigneeId`) strictly to owner / `LEAD` / admin.
+- Restricted ordinary members to updating `status` only on their own assigned (or unassigned) tasks.
+- Added `DELETE /api/v1/projects/:id` and `DELETE /api/v1/projects/tasks/:taskId` with child task cleanup.
+
+### 4. Demo Credential Isolation
+- Added `ISOLATED_EVAL_ENV` flag (`server/src/config/env.ts`, `.env.example`, `render.yaml`) and `isDemoAccount` flag on `User` (`server/src/models/User.ts`, `server/src/services/seedService.ts`).
+- Production now **refuses to start** if `AUTO_SEED_DEMO=true` or `ENABLE_DEMO_LOGIN_HELPER=true` unless `ISOLATED_EVAL_ENV=true` and an explicit non-default `DEMO_ACCOUNT_PASSWORD` (`>= 12` chars) are provided.
+- `login()` and `refreshSession()` block `isDemoAccount` accounts in real non-isolated production environments as defense-in-depth.
+- `seedDemoData()` refuses to run in production without `ISOLATED_EVAL_ENV=true`.
+- `getPublicDemoConfig()` never exposes `SUPER_ADMIN` or bootstrap administrator credentials.
+
+## Automated Test Suites Verified
+- **Backend (`server/src/tests/`, 60 tests):** `api.test.ts` (13), `production-security.test.ts` (9), `project-auth.test.ts` (5), `bootstrap.test.ts` (5), `refresh-tokens.test.ts` (4), `auth.test.ts` (4), `academics.test.ts` (4), `operations.test.ts` (4), `intelligence.test.ts` (3), `events.test.ts` (2), `projects.test.ts` (2), `schedule.test.ts` (2), `security.test.ts` (2), `community.test.ts` (1).
+- **Frontend (`client/src/tests/`, 8 tests):** `branding.test.tsx` (3), `auth.test.tsx` (2), `components.test.tsx` (2), `i18n.test.ts` (1).
+- **Playwright E2E (`tests/e2e/campus360.spec.ts`, 10 scenarios):** Public branding/link ban, registration, student dashboard/academics, faculty assignment creation, department admin scope, campus admin emergency `DEMO_RECORD` & helpdesk, super admin bootstrap login & audit logs, certificate verification & events, project studio tasks, and student `/app/admin` denial.

@@ -101,7 +101,7 @@ test.describe('CAMPUS360 Full-Stack End-to-End Verification', () => {
 
   test('8. Project Studio workspace displays active collaborative tasks', async ({ page }) => {
     await signIn(page, 'student@campus360.edu', DEMO_PASS);
-    await page.getByRole('link', { name: 'Project Studio' }).click();
+    await page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('link', { name: 'Project Studio' }).click();
     await expect(page.getByText(/Smart Energy Telemetry for Campus Labs/i)).toBeVisible();
     const projectCard = page.locator('div').filter({ hasText: /Smart Energy Telemetry for Campus Labs/i }).filter({ has: page.getByRole('button', { name: /Open Workspace/i }) }).last();
     await projectCard.getByRole('button', { name: /Open Workspace/i }).click();
