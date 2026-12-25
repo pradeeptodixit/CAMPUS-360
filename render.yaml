@@ -3,14 +3,14 @@ services:
     name: campus360-api
     runtime: node
     rootDir: server
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 5000
+      - key: MONGOMS_DISABLE_POSTINSTALL
+        value: 1
       - key: USE_IN_MEMORY_DB
         value: false
       - key: MONGODB_URI

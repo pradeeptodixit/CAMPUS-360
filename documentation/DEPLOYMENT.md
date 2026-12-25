@@ -10,7 +10,9 @@
 ## 2. Backend (Render)
 This repository includes a ready-to-use `render.yaml` Blueprint.
 1. Connect `https://github.com/pradeeptodixit/CAMPUS-360` in Render.
-2. Create a Web Service using `rootDir: server`, `buildCommand: npm install && npm run build`, `startCommand: npm start`.
+2. Create a Web Service using `rootDir: server`, `buildCommand: npm install --include=dev && npm run build`, `startCommand: npm start`.
+   - Omit `PORT` so Render supplies its own runtime port automatically (local dev defaults to `5000`).
+   - Set `MONGOMS_DISABLE_POSTINSTALL=1` to skip downloading MongoDB test binaries on Render.
 3. Configure required environment variables:
    - `NODE_ENV=production`
    - `USE_IN_MEMORY_DB=false`
