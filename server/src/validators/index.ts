@@ -179,6 +179,22 @@ export const createProjectTaskSchema = z.object({
   dueDate: z.string().optional(),
 });
 
+export const updateProjectTaskSchema = z.object({
+  title: z.string().trim().min(2).max(180).optional(),
+  status: z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE']).optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+  assigneeId: z.string().nullable().optional(),
+});
+
+export const createMilestoneSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  dueDate: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid dueDate'),
+});
+
+export const createProjectCommentSchema = z.object({
+  content: z.string().trim().min(1).max(1000),
+});
+
 export const createDiscussionSchema = z.object({
   title: z.string().trim().min(3).max(200),
   content: z.string().trim().min(5).max(4000),

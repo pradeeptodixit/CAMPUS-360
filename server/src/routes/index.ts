@@ -16,6 +16,9 @@ import {
   createKnowledgeDocSchema,
   createProjectSchema,
   createProjectTaskSchema,
+  updateProjectTaskSchema,
+  createMilestoneSchema,
+  createProjectCommentSchema,
   createQueueTokenSchema,
   createResourceSchema,
   createScheduleSchema,
@@ -181,11 +184,13 @@ router.patch(
 router.get('/projects', projectCtrl.listProjects);
 router.post('/projects', validateBody(createProjectSchema), projectCtrl.createProject);
 router.get('/projects/:id', projectCtrl.getProjectDetail);
+router.delete('/projects/:id', projectCtrl.deleteProject);
 router.post('/projects/:id/join', projectCtrl.joinProject);
 router.post('/projects/:id/tasks', validateBody(createProjectTaskSchema), projectCtrl.addProjectTask);
-router.patch('/projects/tasks/:taskId', projectCtrl.updateProjectTask);
-router.post('/projects/:id/milestones', projectCtrl.addMilestone);
-router.post('/projects/:id/comments', projectCtrl.addProjectComment);
+router.patch('/projects/tasks/:taskId', validateBody(updateProjectTaskSchema), projectCtrl.updateProjectTask);
+router.delete('/projects/tasks/:taskId', projectCtrl.deleteProjectTask);
+router.post('/projects/:id/milestones', validateBody(createMilestoneSchema), projectCtrl.addMilestone);
+router.post('/projects/:id/comments', validateBody(createProjectCommentSchema), projectCtrl.addProjectComment);
 router.post('/projects/:id/request-mentor', projectCtrl.requestMentor);
 
 // --- Campus Community & Knowledge Network ---
