@@ -26,6 +26,7 @@ export const SocketProvider = ({ children }: { children: ReactNode }) => {
     const socketUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
     const s = io(socketUrl, {
       auth: { token },
+      withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
     });

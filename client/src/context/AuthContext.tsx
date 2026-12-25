@@ -1,5 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, getStoredToken, setStoredToken } from '../services/api';
+import {
+  api,
+  getStoredToken,
+  resetApiAuthState,
+  setAuthEventHandlers,
+  setStoredToken,
+} from '../services/api';
 import type { UserProfile } from '../types';
 
 interface AuthContextValue {
@@ -19,31 +25,57 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [token, setToken] = useState<string | null>(getStoredToken());
   const [loading, setLoading] = useState(true);
 
-  const refreshUser = useCallback(async () => {
-    const currentToken = getStoredToken();
-    if (!currentToken) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
-    try {
-      const res = await api.get<UserProfile>('/auth/me');
-      setUser(res.data);
-      setToken(currentToken);
-    } catch {
-      setStoredToken(null);
-      setToken(null);
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
+  const clearAuthState = useCallback(() => {
+    setStoredToken(null);
+    setToken(null);
+    setUser(null);
   }, []);
 
   useEffect(() => {
-    refreshUser();
+    setAuthEventHandlers({
+      onTokenRefreshed: (nextToken) => {
+        setToken(nextToken);
+      },
+      onAuthFailure: () => {
+        clearAuthState();
+      },
+    });
+    return () => {
+      setAuthEventHandlers({});
+    };
+  }, [clearAuthState]);
+
+  const refreshUser = useCallback(async () => {
+    const currentToken = getStoredToken();
+    const onProtectedRoute =
+      typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
+
+    // Avoid needless 401 refresh attempts for anonymous visitors on public pages
+    if (!currentToken && !onProtectedRoute) {
+      setUser(null);
+      setToken(null);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const res = await api.get<UserProfile>('/auth/me');
+      setUser(res.data);
+      // Read freshly stored token in case api.ts transparently rotated it on 401
+      setToken(getStoredToken());
+    } catch {
+      clearAuthState();
+    } finally {
+      setLoading(false);
+    }
+  }, [clearAuthState]);
+
+  useEffect(() => {
+    void refreshUser();
   }, [refreshUser]);
 
   const login = async (email: string, password: string) => {
+    resetApiAuthState();
     const res = await api.post<{ token: string; user: UserProfile }>('/auth/login', {
       email,
       password,
@@ -55,6 +87,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const register = async (payload: Record<string, unknown>) => {
+    resetApiAuthState();
     const res = await api.post<{ token: string; user: UserProfile }>('/auth/register', payload);
     setStoredToken(res.data.token);
     setToken(res.data.token);
@@ -64,13 +97,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = async () => {
     try {
-      await api.post('/auth/logout');
+      await api.post('/auth/logout', undefined, { skipAuthRefresh: true });
     } catch {
       // clear local state regardless
     }
-    setStoredToken(null);
-    setToken(null);
-    setUser(null);
+    resetApiAuthState();
+    clearAuthState();
   };
 
   return (
