@@ -114,4 +114,42 @@ test.describe('CAMPUS360 Full-Stack End-to-End Verification', () => {
     await page.goto('/app/admin');
     await expect(page).toHaveURL(/\/app$/);
   });
+
+  test('11. Client transparently refreshes expired access token using HttpOnly refresh cookie', async ({ page }) => {
+    await signIn(page, 'student@campus360.edu', DEMO_PASS);
+    await expect(page.getByText(/Enrolled Courses/i)).toBeVisible();
+
+    // Corrupt ONLY the short-lived access token in localStorage while leaving the HttpOnly refresh cookie intact
+    await page.evaluate(() => {
+      localStorage.setItem('campus360_access_token', 'corrupted-expired-access-token');
+      // Verify refresh token is NOT stored in localStorage
+      const keys = Object.keys(localStorage);
+      if (keys.some((k) => k.toLowerCase().includes('refresh'))) {
+        throw new Error('Refresh token leaked into localStorage');
+      }
+    });
+
+    await page.goto('/app/academics');
+    await expect(page.getByText('CS301', { exact: true }).first()).toBeVisible();
+
+    // Confirm localStorage received a new rotated access token (different from corrupted one)
+    await expect
+      .poll(async () => page.evaluate(() => localStorage.getItem('campus360_access_token')))
+      .not.toBe('corrupted-expired-access-token');
+    const rotated = await page.evaluate(() => localStorage.getItem('campus360_access_token'));
+    expect(rotated).toBeTruthy();
+  });
+
+  test('12. Expired session with no valid refresh cookie clears state and redirects to /login', async ({ page }) => {
+    await signIn(page, 'student@campus360.edu', DEMO_PASS);
+    await page.context().clearCookies();
+    await page.evaluate(() => {
+      localStorage.setItem('campus360_access_token', 'invalid-stale-token');
+    });
+
+    await page.goto('/app/academics');
+    await expect(page).toHaveURL(/\/login/);
+    const tokenAfter = await page.evaluate(() => localStorage.getItem('campus360_access_token'));
+    expect(tokenAfter).toBeNull();
+  });
 });

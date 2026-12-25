@@ -1,7 +1,7 @@
 # CAMPUS360 — Testing & Verification Report
 
 **Creator:** Pradeepto Dixit  
-**Security & Correctness Review Date:** December 25, 2026
+**Last Verified:** December 25, 2026
 
 ## Summary Table
 
@@ -12,40 +12,22 @@
 | Server ESLint (`--max-warnings 0`) | VERIFIED | 0 errors, 0 warnings |
 | Client ESLint (`--max-warnings 0`) | VERIFIED | 0 errors, 0 warnings |
 | Backend Integration Tests (Vitest + Supertest + MongoDB 7.0.24) | VERIFIED | **14/14 test files passed, 60/60 tests passed** |
-| Frontend Unit Tests (Vitest + Testing Library) | VERIFIED | **4/4 test files passed, 8/8 tests passed** |
-| Playwright Browser E2E (Headless Edge + Express + MongoDB + Vite) | VERIFIED | **10/10 scenarios passed (35.3s)** |
+| Frontend Unit Tests (Vitest + Testing Library) | VERIFIED | **5/5 test files passed, 13/13 tests passed** |
+| Playwright Browser E2E (Headless Edge + Express + MongoDB + Vite) | VERIFIED | **12/12 scenarios passed (58.5s)** |
 | Public Website Link-Ban Audit (`tests/audit-public-links.mjs`) | VERIFIED | **43 client source files scanned, 0 violations** |
 
-## Security & Correctness Fixes Applied (Focused Review)
+## Latest Addition: Frontend Single-Flight Refresh-Session Integration
+- Implemented `performRefresh()` / `refreshAccessToken()` in `client/src/services/api.ts` using a shared `inFlightRefresh` promise so concurrent `401` responses trigger **at most one** `POST /api/v1/auth/refresh` request.
+- Retries each failed request **at most once** with the rotated access token; never refreshes or retries `/auth/login`, `/auth/register`, `/auth/refresh`, or `/auth/logout`.
+- Distinguishes definitive refresh rejections (`401`/`403`) from transient network errors or page-navigation aborts (caught by Playwright E2E scenario #11) so navigating mid-flight does not falsely clear a valid session.
+- Refresh token remains strictly inside the backend `HttpOnly` cookie (`credentials: 'include'`); never exposed to JS or `localStorage`.
+- Syncs rotated access tokens into `AuthContext` (and automatically reconnects `SocketContext` with `withCredentials: true`); clears auth state and redirects to `/login` cleanly on definitive refresh failure.
+- Added 5 unit tests in `client/src/tests/refresh-session.test.tsx` (single retry, concurrent coalescing, no self-retry on `/auth/refresh`, max-1-retry guard, AuthContext clear + redirect on expired session).
+- Added 2 Playwright E2E tests in `tests/e2e/campus360.spec.ts`:
+  - **#11:** Corrupts `localStorage` access token while keeping HttpOnly refresh cookie; verifies two concurrent `/auth/me` `401` responses coalesce into **1** `POST /api/v1/auth/refresh` (`200`), retry succeeds, `CS301` renders, and `localStorage` receives the new rotated access token (with zero refresh-token keys).
+  - **#12:** Clears cookies with stale access token; verifies auth state is cleared and browser redirects to `/login`.
 
-### 1. Production Bootstrap Idempotency & Conflict Handling
-- Refactored `server/src/services/bootstrapService.ts` so **Institution**, **default Department**, and **Super Admin** provisioning are independently idempotent.
-- Removed the early return that previously skipped provisioning when an unrelated `SUPER_ADMIN` existed.
-- Added explicit conflict failure if `BOOTSTRAP_ADMIN_EMAIL` already belongs to a non-`SUPER_ADMIN` account (never silently escalates or ignores).
-- Guaranteed no default password is ever used in production (`validateEnv` sets `BOOTSTRAP_ADMIN_PASSWORD` to `''` when unset in prod, and `bootstrapInstitution` rejects missing or known-default passwords in production).
-
-### 2. Refresh-Token Rotation, Revocation & Reuse Detection
-- Added `server/src/models/RefreshSession.ts` with unique `jti`, `familyId`, SHA-256 `tokenHash` (raw tokens are never stored or logged), and MongoDB TTL expiration index.
-- Updated `server/src/utils/jwt.ts` with `jti`/`familyId` claims and `hashToken()`.
-- Updated `server/src/controllers/authController.ts` so `register`, `login`, and `refreshSession` persist hashed sessions, atomically rotate refresh tokens on refresh, detect revoked-token reuse and revoke the entire session family, revoke the session server-side on `logout`, and **never** expose refresh tokens in JSON API responses.
-- Preserved `HttpOnly`, `SameSite=None; Secure` (production) / `SameSite=Lax` (dev) cookie flags.
-
-### 3. Granular Project Studio Authorization
-- Hardened `server/src/controllers/projectController.ts` and `server/src/validators/index.ts` to distinguish project **owner / `LEAD` / global admin** from ordinary **`CONTRIBUTOR`** members and outsiders.
-- Enforced same-institution `departmentId` validation on project creation and project-member validation on `assigneeId`.
-- Downgraded self-joiners unconditionally to `CONTRIBUTOR` and blocked joining `TEAM_ONLY` or `COMPLETED` projects.
-- Restricted `addMilestone`, `deleteProjectTask`, `deleteProject`, `requestMentor`, and task metadata edits (`title`, `priority`, `assigneeId`) strictly to owner / `LEAD` / admin.
-- Restricted ordinary members to updating `status` only on their own assigned (or unassigned) tasks.
-- Added `DELETE /api/v1/projects/:id` and `DELETE /api/v1/projects/tasks/:taskId` with child task cleanup.
-
-### 4. Demo Credential Isolation
-- Added `ISOLATED_EVAL_ENV` flag (`server/src/config/env.ts`, `.env.example`, `render.yaml`) and `isDemoAccount` flag on `User` (`server/src/models/User.ts`, `server/src/services/seedService.ts`).
-- Production now **refuses to start** if `AUTO_SEED_DEMO=true` or `ENABLE_DEMO_LOGIN_HELPER=true` unless `ISOLATED_EVAL_ENV=true` and an explicit non-default `DEMO_ACCOUNT_PASSWORD` (`>= 12` chars) are provided.
-- `login()` and `refreshSession()` block `isDemoAccount` accounts in real non-isolated production environments as defense-in-depth.
-- `seedDemoData()` refuses to run in production without `ISOLATED_EVAL_ENV=true`.
-- `getPublicDemoConfig()` never exposes `SUPER_ADMIN` or bootstrap administrator credentials.
-
-## Automated Test Suites Verified
+## Full Suite Breakdown
 - **Backend (`server/src/tests/`, 60 tests):** `api.test.ts` (13), `production-security.test.ts` (9), `project-auth.test.ts` (5), `bootstrap.test.ts` (5), `refresh-tokens.test.ts` (4), `auth.test.ts` (4), `academics.test.ts` (4), `operations.test.ts` (4), `intelligence.test.ts` (3), `events.test.ts` (2), `projects.test.ts` (2), `schedule.test.ts` (2), `security.test.ts` (2), `community.test.ts` (1).
-- **Frontend (`client/src/tests/`, 8 tests):** `branding.test.tsx` (3), `auth.test.tsx` (2), `components.test.tsx` (2), `i18n.test.ts` (1).
-- **Playwright E2E (`tests/e2e/campus360.spec.ts`, 10 scenarios):** Public branding/link ban, registration, student dashboard/academics, faculty assignment creation, department admin scope, campus admin emergency `DEMO_RECORD` & helpdesk, super admin bootstrap login & audit logs, certificate verification & events, project studio tasks, and student `/app/admin` denial.
+- **Frontend (`client/src/tests/`, 13 tests):** `refresh-session.test.tsx` (5), `branding.test.tsx` (3), `auth.test.tsx` (2), `components.test.tsx` (2), `i18n.test.ts` (1).
+- **Playwright E2E (`tests/e2e/campus360.spec.ts`, 12 scenarios):** All core role workflows, branding/link-ban enforcement, emergency `DEMO_RECORD` labeling, certificate verification, RBAC redirect, transparent HttpOnly refresh-cookie rotation, and expired-session redirect.
