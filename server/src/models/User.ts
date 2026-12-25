@@ -20,6 +20,7 @@ export interface IUser extends Document {
   headline: string;
   walletBalance: number;
   isEmailVerified: boolean;
+  isDemoAccount: boolean;
   isActive: boolean;
   deactivationRequested: boolean;
   privacySettings: {
@@ -62,6 +63,7 @@ const userSchema = new Schema<IUser>(
     headline: { type: String, default: '', maxlength: 160 },
     walletBalance: { type: Number, default: 0, min: 0 },
     isEmailVerified: { type: Boolean, default: true },
+    isDemoAccount: { type: Boolean, default: false, index: true },
     isActive: { type: Boolean, default: true, index: true },
     deactivationRequested: { type: Boolean, default: false },
     privacySettings: {

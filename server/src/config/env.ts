@@ -6,6 +6,15 @@ dotenv.config();
 const DEV_JWT_FALLBACK = 'campus360-dev-only-jwt-secret-never-use-in-prod-2026';
 const DEV_REFRESH_FALLBACK = 'campus360-dev-only-refresh-secret-never-use-in-prod-2026';
 const DEV_ADMIN_FALLBACK = 'Campus360@LocalDev2026!';
+const DEV_DEMO_FALLBACK = 'Campus360@Demo2026';
+
+const KNOWN_DEV_PASSWORDS = new Set([
+  DEV_ADMIN_FALLBACK.toLowerCase(),
+  DEV_DEMO_FALLBACK.toLowerCase(),
+  'campus360@admin2026',
+  'changeme@strong2026!',
+  'password123',
+]);
 
 const rawEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -24,9 +33,10 @@ const rawEnvSchema = z.object({
   BOOTSTRAP_ADMIN_PASSWORD: z.string().optional(),
   BOOTSTRAP_INSTITUTION_NAME: z.string().default('Apex Institute of Technology & Sciences'),
   BOOTSTRAP_INSTITUTION_CODE: z.string().default('AITS'),
-  // Strictly opt-in: defaults to FALSE in production and safe explicit boolean parsing everywhere
+  // Strictly opt-in flags
   AUTO_SEED_DEMO: z.string().optional(),
   ENABLE_DEMO_LOGIN_HELPER: z.string().optional(),
+  ISOLATED_EVAL_ENV: z.string().optional(),
   DEMO_ACCOUNT_PASSWORD: z.string().optional(),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
@@ -52,6 +62,7 @@ export interface ValidatedEnv {
   BOOTSTRAP_INSTITUTION_CODE: string;
   AUTO_SEED_DEMO: boolean;
   ENABLE_DEMO_LOGIN_HELPER: boolean;
+  ISOLATED_EVAL_ENV: boolean;
   DEMO_ACCOUNT_PASSWORD: string;
   CLOUDINARY_CLOUD_NAME?: string;
   CLOUDINARY_API_KEY?: string;
@@ -75,6 +86,11 @@ const isWeakSecret = (value: string): boolean => {
   return WEAK_PLACEHOLDERS.some((p) => lower.includes(p));
 };
 
+export const isDisallowedDefaultPassword = (value?: string): boolean => {
+  if (!value) return true;
+  return value.length < 12 || KNOWN_DEV_PASSWORDS.has(value.trim().toLowerCase());
+};
+
 export const validateEnv = (raw: NodeJS.ProcessEnv): ValidatedEnv => {
   const parsed = rawEnvSchema.safeParse(raw);
   if (!parsed.success) {
@@ -84,8 +100,19 @@ export const validateEnv = (raw: NodeJS.ProcessEnv): ValidatedEnv => {
 
   const d = parsed.data;
   const isProd = d.NODE_ENV === 'production';
+  const isolatedEvalEnv = d.ISOLATED_EVAL_ENV === 'true';
 
-  // Fail closed in production if required secrets or DB config are missing/weak
+  const autoSeedDemo =
+    d.AUTO_SEED_DEMO !== undefined
+      ? d.AUTO_SEED_DEMO === 'true'
+      : d.NODE_ENV === 'development';
+
+  const enableDemoHelper =
+    d.ENABLE_DEMO_LOGIN_HELPER !== undefined
+      ? d.ENABLE_DEMO_LOGIN_HELPER === 'true'
+      : d.NODE_ENV !== 'production' && autoSeedDemo;
+
+  // Fail closed in production if required secrets, DB, or demo isolation rules are violated
   if (isProd) {
     const errors: string[] = [];
     if (!d.MONGODB_URI || d.USE_IN_MEMORY_DB) {
@@ -100,23 +127,25 @@ export const validateEnv = (raw: NodeJS.ProcessEnv): ValidatedEnv => {
     if (d.JWT_SECRET && d.JWT_REFRESH_SECRET && d.JWT_SECRET === d.JWT_REFRESH_SECRET) {
       errors.push('JWT_REFRESH_SECRET must be distinct from JWT_SECRET in production.');
     }
-    if (d.BOOTSTRAP_ADMIN_PASSWORD && d.BOOTSTRAP_ADMIN_PASSWORD.length < 12) {
-      errors.push('BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters in production.');
+    if (d.BOOTSTRAP_ADMIN_PASSWORD && isDisallowedDefaultPassword(d.BOOTSTRAP_ADMIN_PASSWORD)) {
+      errors.push(
+        'BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters and must not match any default/demo password in production.'
+      );
+    }
+    if ((autoSeedDemo || enableDemoHelper) && !isolatedEvalEnv) {
+      errors.push(
+        'AUTO_SEED_DEMO and ENABLE_DEMO_LOGIN_HELPER are forbidden in production unless ISOLATED_EVAL_ENV=true is explicitly set for an isolated evaluation deployment.'
+      );
+    }
+    if ((autoSeedDemo || enableDemoHelper) && isolatedEvalEnv && isDisallowedDefaultPassword(d.DEMO_ACCOUNT_PASSWORD)) {
+      errors.push(
+        'When ISOLATED_EVAL_ENV=true with demo accounts enabled in production, DEMO_ACCOUNT_PASSWORD must be explicitly configured (>= 12 chars, non-default).'
+      );
     }
     if (errors.length > 0) {
       throw new Error(`Production environment security check failed:\n- ${errors.join('\n- ')}`);
     }
   }
-
-  const autoSeedDemo =
-    d.AUTO_SEED_DEMO !== undefined
-      ? d.AUTO_SEED_DEMO === 'true'
-      : d.NODE_ENV === 'development';
-
-  const enableDemoHelper =
-    d.ENABLE_DEMO_LOGIN_HELPER !== undefined
-      ? d.ENABLE_DEMO_LOGIN_HELPER === 'true'
-      : d.NODE_ENV !== 'production' && autoSeedDemo;
 
   const corsOriginList = d.CORS_ORIGINS.split(',')
     .map((o) => o.trim())
@@ -134,12 +163,14 @@ export const validateEnv = (raw: NodeJS.ProcessEnv): ValidatedEnv => {
     JWT_EXPIRES_IN: d.JWT_EXPIRES_IN,
     JWT_REFRESH_SECRET: d.JWT_REFRESH_SECRET || DEV_REFRESH_FALLBACK,
     BOOTSTRAP_ADMIN_EMAIL: d.BOOTSTRAP_ADMIN_EMAIL,
-    BOOTSTRAP_ADMIN_PASSWORD: d.BOOTSTRAP_ADMIN_PASSWORD || DEV_ADMIN_FALLBACK,
+    // Never supply a default bootstrap admin password in production
+    BOOTSTRAP_ADMIN_PASSWORD: isProd ? d.BOOTSTRAP_ADMIN_PASSWORD || '' : d.BOOTSTRAP_ADMIN_PASSWORD || DEV_ADMIN_FALLBACK,
     BOOTSTRAP_INSTITUTION_NAME: d.BOOTSTRAP_INSTITUTION_NAME,
     BOOTSTRAP_INSTITUTION_CODE: d.BOOTSTRAP_INSTITUTION_CODE,
     AUTO_SEED_DEMO: autoSeedDemo,
     ENABLE_DEMO_LOGIN_HELPER: enableDemoHelper,
-    DEMO_ACCOUNT_PASSWORD: d.DEMO_ACCOUNT_PASSWORD || 'Campus360@Demo2026',
+    ISOLATED_EVAL_ENV: isolatedEvalEnv,
+    DEMO_ACCOUNT_PASSWORD: isProd ? d.DEMO_ACCOUNT_PASSWORD || '' : d.DEMO_ACCOUNT_PASSWORD || DEV_DEMO_FALLBACK,
     CLOUDINARY_CLOUD_NAME: d.CLOUDINARY_CLOUD_NAME,
     CLOUDINARY_API_KEY: d.CLOUDINARY_API_KEY,
     CLOUDINARY_API_SECRET: d.CLOUDINARY_API_SECRET,

@@ -33,6 +33,12 @@ import {
 import { env } from '../config/env.js';
 
 export const seedDemoData = async (force = false): Promise<void> => {
+  if (env.NODE_ENV === 'production' && !env.ISOLATED_EVAL_ENV) {
+    throw new Error(
+      'Refusing to run demo seeder in production without ISOLATED_EVAL_ENV=true.'
+    );
+  }
+
   const existingInst = await Institution.findOne({ code: env.BOOTSTRAP_INSTITUTION_CODE });
   if (existingInst && !force) {
     return;
@@ -111,6 +117,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Demonstration Super Administrator account for evaluating CAMPUS360.',
       interests: ['Governance', 'Analytics', 'Cybersecurity', 'Research'],
       walletBalance: 450,
+      isDemoAccount: false,
     },
     {
       institutionId: institution._id,
@@ -125,6 +132,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Demonstration Campus Administrator account.',
       interests: ['Operations', 'Events', 'Helpdesk'],
       walletBalance: 320,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -139,6 +147,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Demonstration Department Admin for Computer Science & Engineering.',
       interests: ['Systems', 'Cloud', 'Research'],
       walletBalance: 280,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -153,6 +162,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Demonstration Faculty account leading web engineering and database courses.',
       interests: ['Web Development', 'Databases', 'Software Architecture', 'Mentoring'],
       walletBalance: 260,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -167,6 +177,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Demonstration Faculty account in AI & Data Science.',
       interests: ['Artificial Intelligence', 'Data Science', 'Research'],
       walletBalance: 210,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -183,6 +194,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Demonstration student account with active courses, assignments, events, skills, and project collaborations.',
       interests: ['Web Development', 'Programming', 'Artificial Intelligence', 'Hackathon', 'Technical'],
       walletBalance: 275,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -199,6 +211,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Passionate about inclusive product design and React engineering.',
       interests: ['UI/UX', 'Accessibility', 'Web Development', 'Workshop'],
       walletBalance: 210,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -215,6 +228,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Building practical analytics tools for campus sustainability.',
       interests: ['Data Science', 'Artificial Intelligence', 'Research', 'Career'],
       walletBalance: 165,
+      isDemoAccount: true,
     },
     {
       institutionId: institution._id,
@@ -231,6 +245,7 @@ export const seedDemoData = async (force = false): Promise<void> => {
       bio: 'Interested in smart campus sensors and real-time systems.',
       interests: ['IoT', 'Hardware', 'Hackathon', 'Technical'],
       walletBalance: 190,
+      isDemoAccount: true,
     },
   ]);
 

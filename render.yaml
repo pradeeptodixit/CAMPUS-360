@@ -31,3 +31,5 @@ services:
         value: false
       - key: ENABLE_DEMO_LOGIN_HELPER
         value: false
+      - key: ISOLATED_EVAL_ENV
+        value: false
